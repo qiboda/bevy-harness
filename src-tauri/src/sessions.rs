@@ -19,6 +19,7 @@ pub fn home(base: &Path, project: &Path) -> PathBuf {
 }
 
 const LOG: &str = "session.v4.jsonl";
+const CHAT_LOG: &str = "chatgpt.jsonl";
 const TITLE: &str = "bevy-harness.title";
 
 #[derive(Serialize)]
@@ -35,6 +36,7 @@ struct Session {
 
 fn valid_id(id: &str) -> bool {
     id.strip_prefix("session-")
+        .or_else(|| id.strip_prefix("chatgpt-"))
         .is_some_and(|s| s.len() == 32 && s.bytes().all(|b| b.is_ascii_hexdigit()))
 }
 
@@ -59,7 +61,8 @@ fn summary(dir: PathBuf, project: &Path) -> Result<Session> {
         .and_then(|n| n.to_str())
         .context("无效会话")?;
     ensure!(valid_id(name), "无效会话 ID");
-    let path = dir.join(LOG);
+    let chatgpt = name.starts_with("chatgpt-");
+    let path = dir.join(if chatgpt { CHAT_LOG } else { LOG });
     ensure!(is_file(&path), "会话文件不存在");
     let file = File::open(path)?;
     let updated = file
@@ -73,7 +76,7 @@ fn summary(dir: PathBuf, project: &Path) -> Result<Session> {
     ensure!(
         header["type"] == "session"
             && header["id"] == name
-            && header["version"] == 4
+            && header["version"] == if chatgpt { 1 } else { 4 }
             && header["cwd"].as_str().map(Path::new) == Some(project),
         "会话不属于当前项目"
     );
@@ -86,12 +89,16 @@ fn summary(dir: PathBuf, project: &Path) -> Result<Session> {
     if title.trim().is_empty() {
         for line in lines {
             let line = line?;
-            if !line.contains("\"user/message\"") {
+            if !chatgpt && !line.contains("\"user/message\"") {
                 continue;
             }
             let Ok(event) = serde_json::from_str::<Value>(&line) else {
                 continue;
             };
+            if chatgpt && event["kind"] == "user" {
+                title = event["text"].as_str().unwrap_or_default().to_owned();
+                break;
+            }
             if event["type"] == "user/message" && event["data"]["source"]["kind"] == "user" {
                 title = content(&event["data"]["content"]);
                 break;
@@ -165,9 +172,10 @@ pub fn check(home: &Path, project: &Path, id: &str) -> Result<()> {
 }
 
 fn transcript(session: Session) -> Result<Value> {
-    let file = File::open(session.dir.join(LOG))?;
+    let chatgpt = session.summary.id.starts_with("chatgpt-");
+    let file = File::open(session.dir.join(if chatgpt { CHAT_LOG } else { LOG }))?;
     let mut messages = Vec::new();
-    let mut model = None;
+    let mut model = chatgpt.then(|| "chatgpt".to_owned());
     let mut target = None;
     let mut pending = false;
     // Only public chat text and tool names are rendered. Never return raw
@@ -177,6 +185,16 @@ fn transcript(session: Session) -> Result<Value> {
         let Ok(event) = serde_json::from_str::<Value>(&line) else {
             continue;
         };
+        if chatgpt {
+            if let Some(kind @ ("user" | "tool" | "final" | "warning")) = event["kind"].as_str()
+                && let Some(text) = event["text"].as_str()
+            {
+                messages.push(json!({"kind":kind,"text":text}));
+                target = event["target"].as_str().map(str::to_owned);
+                pending = matches!(kind, "user" | "tool");
+            }
+            continue;
+        }
         let data = &event["data"];
         match event["type"].as_str().unwrap_or("") {
             "user/message" if data["source"]["kind"] == "user" => {
@@ -297,7 +315,7 @@ pub async fn delete_agent_session(
     }
     background(move || {
         let session = find(&dir, &project, &id)?;
-        // Only a validated DSH directory selected by id, never a UI-supplied path.
+        // Only a validated local conversation directory selected by id, never a UI-supplied path.
         fs::remove_dir_all(session.dir)?;
         Ok(())
     })
@@ -347,6 +365,40 @@ mod tests {
         let other = Path::new("game-b");
         assert!(find(&dir, other, ID).is_err());
         assert!(scan(&home(base.path(), other), other, None)?.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn chatgpt_transcripts_are_project_scoped_and_only_include_public_messages() -> Result<()> {
+        let base = tempfile::tempdir()?;
+        let project = Path::new("game-chat");
+        let dir = home(base.path(), project);
+        let id = "chatgpt-1234567890abcdef1234567890abcdef";
+        let folder = dir.join("sessions/chatgpt").join(id);
+        fs::create_dir_all(&folder)?;
+        let events = [
+            json!({"type":"session","version":1,"id":id,"cwd":project}),
+            json!({"kind":"user","text":"新增示例","target":"game/bin/game"}),
+            json!({"kind":"tool","text":"bevy_edit","arguments":"internal"}),
+            json!({"kind":"private","text":"internal"}),
+            json!({"kind":"final","text":"已完成","target":"game/bin/game"}),
+        ];
+        fs::write(
+            folder.join(CHAT_LOG),
+            events
+                .iter()
+                .map(Value::to_string)
+                .collect::<Vec<_>>()
+                .join("\n"),
+        )?;
+        let session = find(&dir, project, id)?;
+        assert_eq!(session.summary.title, "新增示例");
+        let view = transcript(session)?;
+        assert_eq!(view["model"], "chatgpt");
+        assert_eq!(view["target"], "game/bin/game");
+        assert_eq!(view["messages"].as_array().unwrap().len(), 3);
+        assert!(!view.to_string().contains("internal"));
+        assert!(find(&dir, Path::new("other"), id).is_err());
         Ok(())
     }
 }

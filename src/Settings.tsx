@@ -1,22 +1,30 @@
 import { useState, useEffect, type ReactNode } from 'react'
-import { KeyRound, SlidersHorizontal, Trash2, CheckCircle2, Save } from 'lucide-react'
+import {
+  KeyRound,
+  SlidersHorizontal,
+  Trash2,
+  CheckCircle2,
+  Save,
+  MessageCircle,
+  LogIn,
+} from 'lucide-react'
 import { invoke } from './types'
 import { Busy, Modal } from './ui'
 
 export function Settings({
-  apiFirst,
+  initial,
   temporary,
   setTemporary,
   close,
   children,
 }: {
-  apiFirst: boolean
+  initial: 'project' | 'api' | 'chatgpt'
   temporary: boolean
   setTemporary: (value: string) => void
   close: () => void
   children: ReactNode
 }) {
-  const [api, tab] = useState(apiFirst)
+  const [section, tab] = useState(initial)
   const [saved, setSaved] = useState<boolean | null>(null)
   const [key, setKey] = useState('')
   const [pending, wait] = useState(true)
@@ -48,17 +56,22 @@ export function Settings({
   return (
     <Modal title="设置" close={close}>
       <div className="segment settingTabs">
-        <button className={!api ? 'on' : ''} onClick={() => tab(false)}>
+        <button className={section === 'project' ? 'on' : ''} onClick={() => tab('project')}>
           <SlidersHorizontal />
           项目
         </button>
-        <button className={api ? 'on' : ''} onClick={() => tab(true)}>
+        <button className={section === 'chatgpt' ? 'on' : ''} onClick={() => tab('chatgpt')}>
+          <MessageCircle />
+          ChatGPT
+        </button>
+        <button className={section === 'api' ? 'on' : ''} onClick={() => tab('api')}>
           <KeyRound />
           DeepSeek API
         </button>
       </div>
-      <div hidden={api}>{children}</div>
-      <div hidden={!api}>
+      <div hidden={section !== 'project'}>{children}</div>
+      {section === 'chatgpt' && <ChatGPTLogin />}
+      <div hidden={section !== 'api'}>
         <form
           onSubmit={(e) => {
             e.preventDefault()
@@ -165,5 +178,67 @@ export function Settings({
         </form>
       </div>
     </Modal>
+  )
+}
+
+function ChatGPTLogin() {
+  const [ready, setReady] = useState(false)
+  const [pending, setPending] = useState('正在检查登录状态…')
+  const [error, fail] = useState('')
+  const check = async (start: boolean) => {
+    setPending(start ? '请在浏览器中完成登录…' : '正在检查登录状态…')
+    fail('')
+    try {
+      setReady(await invoke<boolean>('chatgpt_login', { start }))
+    } catch (e) {
+      fail(String(e))
+    } finally {
+      setPending('')
+    }
+  }
+  useEffect(() => {
+    check(false)
+  }, [])
+  return (
+    <div>
+      <div className="row">
+        <b>ChatGPT 账号</b>
+        <span className="grow" />
+        {pending ? (
+          <span className="row muted">
+            <Busy />
+            {pending}
+          </span>
+        ) : ready ? (
+          <span className="row accent">
+            <CheckCircle2 />
+            已登录
+          </span>
+        ) : (
+          <span className="muted">未登录</span>
+        )}
+      </div>
+      <p>
+        使用 Codex 的 ChatGPT 登录状态，无需填写 API 密钥。登录后，在 Agent 顶部选择「ChatGPT ·
+        Codex」即可使用。
+      </p>
+      <p>任务和工具读取的内容会发送给 OpenAI，消耗账号的 Codex 用量。切换到其他服务会新建对话。</p>
+      {error && (
+        <p className="red" role="alert">
+          {error}
+        </p>
+      )}
+      <div className="row end">
+        <button className="secondary" disabled={!!pending} onClick={() => check(false)}>
+          刷新状态
+        </button>
+        {!ready && (
+          <button className="primary" disabled={!!pending} onClick={() => check(true)}>
+            <LogIn />
+            登录 ChatGPT
+          </button>
+        )}
+      </div>
+    </div>
   )
 }

@@ -101,7 +101,13 @@ export function Conversations({
                 className="grow"
                 aria-current={active === s.id ? 'page' : undefined}
                 disabled={locked}
-                title={s.title + ' · ' + new Date(s.updated).toLocaleString()}
+                title={
+                  (s.id.startsWith('chatgpt-') ? 'ChatGPT' : 'DeepSeek') +
+                  ' · ' +
+                  s.title +
+                  ' · ' +
+                  new Date(s.updated).toLocaleString()
+                }
                 onClick={() => select(s.id)}
               >
                 <MessageSquare />
@@ -142,7 +148,7 @@ export function Conversations({
             }}
           >
             {deleting ? (
-              <p>将永久删除本机对话「{editing.title}」及其 DSH 会话记录。项目文件会保留。</p>
+              <p>将永久删除本机对话「{editing.title}」及其会话记录。项目文件会保留。</p>
             ) : (
               <label>
                 对话标题

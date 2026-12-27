@@ -58,10 +58,12 @@ export function Modal({
   title,
   children,
   close,
+  locked = false,
 }: {
   title: string
   children: ReactNode
   close: () => void
+  locked?: boolean
 }) {
   const ref = useRef<HTMLDialogElement>(null)
   useEffect(() => {
@@ -71,16 +73,19 @@ export function Modal({
     <dialog
       aria-label={title}
       ref={ref}
-      onCancel={close}
+      onCancel={(e) => {
+        e.preventDefault()
+        if (!locked) close()
+      }}
       onClick={(e) => {
-        if (e.target === ref.current) close()
+        if (!locked && e.target === ref.current) close()
       }}
     >
       <div>
         <div className="row">
           <h2>{title}</h2>
           <span className="grow" />
-          <button className="icon" onClick={close} title="关闭">
+          <button className="icon" disabled={locked} onClick={close} title="关闭">
             <X />
           </button>
         </div>

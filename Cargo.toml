@@ -1,5 +1,6 @@
 [workspace]
 members = ["crates/harness", "src-tauri"]
+exclude = ["engines"]
 resolver = "3"
 
 [profile.dev]

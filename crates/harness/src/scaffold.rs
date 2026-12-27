@@ -1,5 +1,8 @@
 //! Creation of standalone game projects. Never invoke cargo new in a parent workspace.
-use crate::project::{Project, command};
+use crate::{
+    engine::{Engine, EngineMode},
+    project::Project,
+};
 use anyhow::{Context, Result, ensure};
 use serde::Deserialize;
 use std::{
@@ -15,103 +18,12 @@ pub enum Template {
     Game3d,
 }
 
-const ENGINE_URL: &str = "https://github.com/qiboda/bevy.git";
-const ENGINE_BRANCH: &str = "harness";
-
-pub fn is_harness_checkout(dir: &Path) -> bool {
-    let matches = |args: &[&str], expected: &str| {
-        command("git", dir).args(args).output().is_ok_and(|o| {
-            o.status.success() && String::from_utf8_lossy(&o.stdout).trim() == expected
-        })
-    };
-    dir.join("Cargo.toml").is_file()
-        && dir.join(".git").is_dir()
-        && matches(
-            &["config", "--local", "--get", "remote.origin.url"],
-            ENGINE_URL,
-        )
-        && matches(&["branch", "--show-current"], ENGINE_BRANCH)
-}
-
-pub fn download_engine(parent: &Path) -> Result<PathBuf> {
-    ensure!(
-        parent.is_absolute() && parent.is_dir(),
-        "请选择已存在的存放目录"
-    );
-    let dest = parent.join("bevy");
-    ensure!(
-        !dest.try_exists()?,
-        "缓存目录已被占用，未覆盖已有内容。请检查 {}",
-        dest.display()
-    );
-    let temp = tempfile::Builder::new()
-        .prefix(".bevy-download-")
-        .tempdir_in(parent)
-        .context("无法创建临时下载目录")?;
-    let result = command("git", temp.path())
-        .env("GIT_TERMINAL_PROMPT", "0")
-        .env("GCM_INTERACTIVE", "never")
-        .args([
-            "-c",
-            "http.lowSpeedLimit=1024",
-            "-c",
-            "http.lowSpeedTime=90",
-            "clone",
-            "--depth=1",
-            "--single-branch",
-            "--branch",
-            ENGINE_BRANCH,
-            ENGINE_URL,
-            ".",
-        ])
-        .output()
-        .context("无法启动 Git，请先安装 Git 并检查 PATH")?;
-    ensure!(
-        result.status.success(),
-        "下载失败，请检查 GitHub 连接后重试。\n{}",
-        String::from_utf8_lossy(&result.stderr).trim()
-    );
-    ensure!(
-        is_harness_checkout(temp.path())
-            && Project::load(temp.path(), None)?
-                .targets
-                .iter()
-                .any(|t| t.package == "bevy" && t.harness.is_some()),
-        "下载的引擎缺少 bevy_harness 特性"
-    );
-    ensure!(!dest.try_exists()?, "这里已有 bevy 目录，未覆盖原文件");
-    fs::rename(temp.path(), &dest).context("无法保存引擎")?;
-    Ok(dest)
-}
-
-fn dependency(parent: &Path, dir: &Path) -> Result<String> {
-    ensure!(dir.is_absolute(), "请选择本地 Bevy 源码目录");
-    let text = fs::read_to_string(dir.join("Cargo.toml")).context("未找到 Bevy 的 Cargo.toml")?;
-    let manifest = toml::from_str::<toml::Table>(&text).context("无法读取 Bevy 的 Cargo.toml")?;
-    ensure!(
-        manifest
-            .get("package")
-            .and_then(|pkg| pkg.get("name"))
-            .and_then(toml::Value::as_str)
-            == Some("bevy"),
-        "引擎目录缺少 Bevy 包"
-    );
-    let path = match dir.strip_prefix(parent) {
-        Ok(relative) => Path::new("..").join(relative),
-        Err(_) => dir.to_owned(),
-    };
-    let value = path
-        .to_str()
-        .context("Bevy 路径不是有效的 UTF-8")?
-        .replace('\\', "/");
-    Ok(format!("{{ path = {} }}", toml::Value::String(value)))
-}
-
 pub fn create_game(
     parent: &Path,
     name: &str,
     template: Template,
-    engine: &Path,
+    shared: &Engine,
+    mode: EngineMode,
 ) -> Result<PathBuf> {
     ensure!(
         parent.is_absolute() && parent.is_dir(),
@@ -150,7 +62,15 @@ pub fn create_game(
         !dest.try_exists()?,
         "项目目录已存在，请更换项目名或打开已有项目"
     );
-    let bevy = dependency(parent, engine)?;
+    // Stage next to the destination so relative path dependencies resolve identically.
+    // Validate with offline Cargo metadata before making the project visible.
+    let staged = tempfile::Builder::new()
+        .prefix(".bevy-harness-")
+        .tempdir_in(parent)
+        .context("无法在所选目录创建项目")?;
+    let dir = staged.path();
+    let path = shared.for_game(dir, mode)?;
+    let bevy = toml::Value::String(path);
     let manifest = format!(
         r#"[package]
 name = "{name}"
@@ -158,9 +78,10 @@ version = "0.1.0"
 edition = "2024"
 
 [workspace]
+exclude = [".bevy-harness"]
 
 [dependencies]
-bevy = {bevy}
+bevy = {{ path = {bevy} }}
 
 [profile.dev]
 debug = 0
@@ -171,13 +92,6 @@ debug = 0
         Template::Game3d => include_str!("../templates/game_3d.rs"),
     };
 
-    // Stage next to the destination so relative path dependencies resolve identically.
-    // Validate with offline Cargo metadata before making the project visible.
-    let staged = tempfile::Builder::new()
-        .prefix(".bevy-harness-")
-        .tempdir_in(parent)
-        .context("无法在所选目录创建项目")?;
-    let dir = staged.path();
     fs::create_dir(dir.join("src"))?;
     fs::create_dir(dir.join("assets"))?;
     fs::write(dir.join("Cargo.toml"), manifest)?;
@@ -207,7 +121,18 @@ mod tests {
             "[package]\nname='bevy'\nversion='0.1.0'\n[features]\nbevy_harness=[]\n",
         )
         .unwrap();
-        let game = create_game(parent, "first-game", Template::Game2d, &engine).unwrap();
+        let engine = Engine {
+            path: engine,
+            development: true,
+        };
+        let game = create_game(
+            parent,
+            "first-game",
+            Template::Game2d,
+            &engine,
+            EngineMode::Shared,
+        )
+        .unwrap();
         let project = Project::load(&game, None).unwrap();
         let t = project.target("first-game/bin/first-game").unwrap();
         assert_eq!(t.harness.as_deref(), Some("bevy/bevy_harness"));
@@ -218,7 +143,14 @@ mod tests {
                 .unwrap()
                 .contains("../engine with space")
         );
-        let game = create_game(parent, "scene_3d", Template::Game3d, &engine).unwrap();
+        let game = create_game(
+            parent,
+            "scene_3d",
+            Template::Game3d,
+            &engine,
+            EngineMode::Shared,
+        )
+        .unwrap();
         let project = Project::load(&game, None).unwrap();
         assert!(
             project
@@ -244,12 +176,18 @@ mod tests {
         let taken = p.join("taken");
         fs::create_dir(&taken).unwrap();
         fs::write(taken.join("Cargo.toml"), "unchanged").unwrap();
+        let bad_engine = Engine {
+            path: taken.clone(),
+            development: true,
+        };
         for bad in [
             "", "taken", "..", "x/y", "z\\game", "C:escape", "0game", "NUL", "CoM1", "bevy",
         ] {
-            assert!(create_game(p, bad, Template::Game2d, &taken).is_err());
+            assert!(
+                create_game(p, bad, Template::Game2d, &bad_engine, EngineMode::Shared).is_err()
+            );
         }
-        assert!(create_game(p, "game", Template::Game3d, &taken).is_err());
+        assert!(create_game(p, "game", Template::Game3d, &bad_engine, EngineMode::Shared).is_err());
         assert_eq!(
             fs::read_to_string(taken.join("Cargo.toml")).unwrap(),
             "unchanged"
@@ -261,17 +199,50 @@ mod tests {
     #[ignore = "downloads the public harness branch from GitHub"]
     fn download_and_use_engine() {
         let root = tempdir().unwrap();
-        let engine = download_engine(root.path()).unwrap();
-        assert!(is_harness_checkout(&engine));
-        assert!(download_engine(root.path()).is_err());
-        let game = create_game(root.path(), "first_game", Template::Game3d, &engine).unwrap();
-        let p = Project::load(&game, None).unwrap();
+        let shared = Engine::shared(root.path());
+        let game = create_game(
+            root.path(),
+            "first_game",
+            Template::Game3d,
+            &shared,
+            EngineMode::Project,
+        )
+        .unwrap();
+        assert!(!shared.path.exists());
+        let project = Project::load(&game, None).unwrap();
         assert_eq!(
-            p.target("first_game/bin/first_game")
+            project
+                .target("first_game/bin/first_game")
                 .unwrap()
                 .harness
                 .as_deref(),
             Some("bevy/bevy_harness")
+        );
+        let private = game.join(crate::engine::PROJECT_ENGINE);
+        assert!(private.join(".git").is_dir());
+        assert_eq!(project.targets.len(), 1);
+        assert!(
+            fs::read_to_string(game.join("Cargo.toml"))
+                .unwrap()
+                .contains(".bevy-harness/bevy")
+        );
+        let root_shared = Engine {
+            path: private,
+            development: false,
+        };
+        let second = create_game(
+            root.path(),
+            "second_game",
+            Template::Game2d,
+            &root_shared,
+            EngineMode::Shared,
+        )
+        .unwrap();
+        assert!(!second.join(".bevy-harness").exists());
+        assert!(
+            Project::load(&second, None).unwrap().targets[0]
+                .harness
+                .is_some()
         );
     }
 }

@@ -60,7 +60,9 @@ fn text_path(path: &Path) -> Result<()> {
     Ok(())
 }
 fn read(path: &Path) -> Result<String> {
-    text_path(path)?;
+    if path.file_name().is_none_or(|name| name != "Cargo.lock") {
+        text_path(path)?;
+    }
     let meta = fs::metadata(path)?;
     ensure!(
         meta.is_file() && meta.len() <= 1024 * 1024,
@@ -144,6 +146,12 @@ pub fn edit(root: &Path, args: &Value) -> Result<Value> {
 fn scoped_edits_preserve_original_on_ambiguous_match() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
+    fs::write(root.join("Cargo.lock"), "version = 4").unwrap();
+    assert_eq!(
+        source(root, &json!({"path":"Cargo.lock"})).unwrap()["text"],
+        "version = 4"
+    );
+    assert!(edit(root, &json!({"path":"Cargo.lock","before":"4","after":"3"})).is_err());
     let create = json!({"path":"src/hero.rs","before":"","after":"abc abc"});
     edit(root, &create).unwrap();
     assert!(edit(root, &create).is_err());

@@ -3,6 +3,7 @@ import {
   ChevronDown,
   ChevronRight,
   FolderOpen,
+  HardDrive,
   FolderPlus,
   GitBranch,
   RefreshCw,
@@ -24,7 +25,14 @@ type ProjectProps = {
   busy: boolean
 }
 
-export function ProjectMenu({ p, open, reload, busy, home }: ProjectProps & { home: () => void }) {
+export function ProjectMenu({
+  p,
+  open,
+  reload,
+  busy,
+  home,
+  engine,
+}: ProjectProps & { home: () => void; engine: () => void }) {
   const [menu, setMenu] = useState(false)
   const wrap = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -76,6 +84,18 @@ export function ProjectMenu({ p, open, reload, busy, home }: ProjectProps & { ho
               <FolderPlus />
               打开其他项目
             </button>
+            {p.name !== 'bevy' && (
+              <button
+                disabled={busy}
+                onClick={() => {
+                  setMenu(false)
+                  engine()
+                }}
+              >
+                <HardDrive />
+                切换引擎位置
+              </button>
+            )}
             <button
               disabled={busy}
               onClick={() => {

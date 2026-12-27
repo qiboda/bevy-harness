@@ -4,11 +4,12 @@
   "private": true,
   "type": "module",
   "dependencies": {
-    "@deepseek-ai/dsh-sdk-client": "0.4.0-rc.1",
-    "@deepseek-ai/dsh-sdk-protocol": "0.4.0-rc.1",
     "@deepseek-ai/dsh": "0.4.0-rc.1",
     "@deepseek-ai/dsh-mcp-client": "0.4.0-rc.1",
     "@deepseek-ai/dsh-otel": "0.4.0-rc.1",
+    "@deepseek-ai/dsh-sdk-client": "0.4.0-rc.1",
+    "@deepseek-ai/dsh-sdk-protocol": "0.4.0-rc.1",
+    "@openai/codex-win32-x64": "npm:@openai/codex@0.180.0-win32-x64",
     "node-win-x64": "24.22.3"
   }
 }

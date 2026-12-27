@@ -38,6 +38,7 @@ import {
   taskSpec,
 } from './types'
 import { Busy, Modal } from './ui'
+import { EngineDialog, type EngineOptions } from './Engine'
 import { Settings } from './Settings'
 import { ProjectMenu, Sidebar } from './Sidebar'
 import { Run } from './Run'
@@ -79,7 +80,9 @@ function App() {
   const [connected, setInfo] = useState<(Info & { port: number }) | null>(null)
   const [brpError, connectionError] = useState('')
   const [connecting, wait] = useState(false)
-  const [settings, show] = useState<'project' | 'api' | null>(null)
+  const [repair, setRepair] = useState<{ options: EngineOptions; path: string; toolchain?: Chain }>()
+  const [engineDialog, showEngine] = useState(false)
+  const [settings, show] = useState<'project' | 'api' | 'chatgpt' | null>(null)
   const [temporaryKey, setTemporaryKey] = useState('')
   const [agentBusy, setAgentBusy] = useState(false)
   const [hidden, hide] = useState(false)
@@ -108,31 +111,41 @@ function App() {
     select(t)
     go('run')
   }
+  const activateProject = (next: Project, path: string, toolchain?: Chain) => {
+    if (p?.root !== next.root) {
+      setTemporaryKey('')
+      setInfo(null)
+      connectionError('')
+    }
+    const key = read('target' + next.root, '')
+    const t =
+      next.targets.find((t) => t.key === key) ??
+      next.targets.find((t) => t.key === serverKey) ??
+      next.targets.find((t) => t.kind === 'bin' && t.package === next.name) ??
+      next.targets.find((t) => t.kind === 'example') ??
+      next.targets[0]
+    setSelection(read('spec' + next.root + t.key, initial(t)))
+    setStars(read('stars' + next.root, []))
+    rememberProject(next, path, toolchain)
+    setHome(false)
+    setProject(next)
+    setHistory([])
+    go('run')
+    setReport(null)
+  }
   const open = async (path: string, toolchain?: Chain) => {
     fail('')
     load(true)
     try {
-      const next = await invoke<Project>('open_project', { path, toolchain })
-      if (p?.root !== next.root) {
-        setTemporaryKey('')
-        setInfo(null)
-        connectionError('')
+      const next = await invoke<Project | { missingEngine: EngineOptions }>('open_project', {
+        path,
+        toolchain,
+      })
+      if ('missingEngine' in next) {
+        setRepair({ options: next.missingEngine, path, toolchain })
+        return
       }
-      const key = read('target' + next.root, '')
-      const t =
-        next.targets.find((t) => t.key === key) ??
-        next.targets.find((t) => t.key === serverKey) ??
-        next.targets.find((t) => t.kind === 'bin' && t.package === next.name) ??
-        next.targets.find((t) => t.kind === 'example') ??
-        next.targets[0]
-      setSelection(read('spec' + next.root + t.key, initial(t)))
-      setStars(read('stars' + next.root, []))
-      rememberProject(next, path, toolchain)
-      setHome(false)
-      setProject(next)
-      setHistory([])
-      go('run')
-      setReport(null)
+      activateProject(next, path, toolchain)
     } catch (e) {
       fail(String(e))
     } finally {
@@ -306,7 +319,24 @@ function App() {
       }
     />
   )
-  if (!p || !target || !spec || !env) return launcher
+  const repairDialog = repair && env && (
+    <EngineDialog
+      initial={repair.options}
+      close={() => setRepair(undefined)}
+      update={(next, shared) => {
+        setEnv({ ...env, engine: shared })
+        activateProject(next, repair.path, repair.toolchain)
+        setRepair(undefined)
+      }}
+    />
+  )
+  if (!p || !target || !spec || !env)
+    return (
+      <>
+        {launcher}
+        {repairDialog}
+      </>
+    )
   const restore = (s: Spec) => {
     const existing = p.targets.find((t) => t.key === s.target)
     if (!existing) {
@@ -334,6 +364,7 @@ function App() {
           : '就绪'
   return (
     <>
+      {repairDialog}
       {home && launcher}
       <div className="shell" hidden={home}>
         <header>
@@ -347,6 +378,7 @@ function App() {
               setHome(true)
             }}
             {...{ p, reload }}
+            engine={() => showEngine(true)}
             busy={lock || agentBusy}
             open={browse}
           />
@@ -380,8 +412,16 @@ function App() {
           </button>
           <button
             className="icon"
-            title="设置 · 项目与 DeepSeek API"
-            onClick={() => show(page === 'agent' ? 'api' : 'project')}
+            title="设置 · 项目与 Agent 账号"
+            onClick={() =>
+              show(
+                page === 'agent'
+                  ? read<string>('agent:model:' + p.root, '') === 'chatgpt'
+                    ? 'chatgpt'
+                    : 'api'
+                  : 'project',
+              )
+            }
           >
             <SettingsIcon />
           </button>
@@ -482,7 +522,24 @@ function App() {
               onTarget={select}
               connected={!!info}
               tools={() => go('mcp')}
-              configure={() => show('api')}
+              configure={(chatgpt) => show(chatgpt ? 'chatgpt' : 'api')}
+              refreshProject={async () => {
+                if (lock) return
+                try {
+                  const next = await invoke<Project | { missingEngine: EngineOptions }>('open_project', {
+                    path: read('last', { path: p.root }).path,
+                    toolchain: p.toolchain,
+                  })
+                  if ('missingEngine' in next) {
+                    setRepair({ options: next.missingEngine, path: p.root, toolchain: p.toolchain })
+                    return
+                  }
+                  setProject(next)
+                  if (!next.targets.some((t) => t.key === spec.target)) select(next.targets[0])
+                } catch (e) {
+                  fail('无法重新扫描项目 · ' + String(e))
+                }
+              }}
             />
             {page === 'mcp' && (
               <Tools env={env} p={p} port={port || manualPort} back={() => go('agent')} />
@@ -529,6 +586,17 @@ function App() {
             {port ? '127.0.0.1:' + port : '等待动态端口'}
           </button>
         </footer>
+        {engineDialog && (
+          <EngineDialog
+            close={() => showEngine(false)}
+            update={(next, shared) => {
+              setProject(next)
+              setEnv({ ...env, engine: shared })
+              if (!next.targets.some((t) => t.key === spec.target)) select(next.targets[0])
+              showEngine(false)
+            }}
+          />
+        )}
         {shortcuts && (
           <Modal title="快捷键" close={() => showShortcuts(false)}>
             <dl className="keyHelp">
@@ -573,7 +641,7 @@ function App() {
         )}
         {settings && (
           <Settings
-            apiFirst={settings === 'api'}
+            initial={settings}
             temporary={!!temporaryKey}
             setTemporary={setTemporaryKey}
             close={() => show(null)}

@@ -34,7 +34,7 @@ const suggestions = [
   [Boxes, '检查运行场景', '通过 BRP 读取当前运行场景，汇总主要实体、摄像机和诊断数据。'],
 ] as const
 
-function TranscriptView({ messages }: { messages: Message[] }) {
+function TranscriptView({ messages, provider }: { messages: Message[]; provider: string }) {
   return messages.map((m, i) => {
     if (m.kind === 'user' || m.kind === 'final' || m.kind === 'error') {
       const intermediate = m.kind === 'final' && messages[i + 1]?.kind === 'tool'
@@ -47,7 +47,7 @@ function TranscriptView({ messages }: { messages: Message[] }) {
       return (
         <div key={i} className={'chatLine ' + m.kind}>
           <div className="row">
-            <strong>{m.kind === 'user' ? '你' : m.kind === 'error' ? '任务未完成' : 'DeepSeek'}</strong>
+            <strong>{m.kind === 'user' ? '你' : m.kind === 'error' ? '任务未完成' : provider}</strong>
             <CopyButton text={m.text} />
           </div>
           {m.kind === 'final' ? (
@@ -94,7 +94,8 @@ type Props = {
   target: Target
   port: number
   tools: () => void
-  configure: () => void
+  configure: (chatgpt: boolean) => void
+  refreshProject: () => Promise<void>
 }
 export function Agent({
   visible,
@@ -108,9 +109,13 @@ export function Agent({
   port,
   tools,
   configure,
+  refreshProject,
 }: Props) {
   const [collapsed, collapse] = useState(false)
-  const [model, setModel] = useState('deepseek-flash')
+  const modelKey = 'agent:model:' + p.root
+  const [model, setModel] = useState(() => read(modelKey, 'deepseek-flash'))
+  const chatgpt = model === 'chatgpt'
+  const provider = chatgpt ? 'ChatGPT' : 'DeepSeek'
   const [prompt, setPrompt] = useState('')
   const [edit, setEdit] = useState(false)
   const [control, setControl] = useState(false)
@@ -144,7 +149,10 @@ export function Agent({
       remember(id)
       setMessages(data?.messages ?? [])
       setPrompt(drafts.current.get(id ?? '') ?? '')
-      if (data?.model && ['deepseek-flash', 'deepseek-v4-pro'].includes(data.model)) setModel(data.model)
+      if (data?.model && ['chatgpt', 'deepseek-flash', 'deepseek-v4-pro'].includes(data.model)) {
+        setModel(data.model)
+        store(modelKey, data.model)
+      }
       const previous = p.targets.find((t) => t.key === data?.target)
       if (restoreTarget && previous && previous.key !== target.key) onTarget(previous)
     } catch (e) {
@@ -154,8 +162,7 @@ export function Agent({
     }
   }
 
-  // The parent keys this component by workspace. The only item saved in WebView
-  // storage is the selected id; the messages come from that workspace's DSH log.
+  // Only the selected id and model are stored in the WebView. Text stays in local session files.
   useEffect(() => {
     if (!visible || initialized.current) return
     initialized.current = true
@@ -191,7 +198,7 @@ export function Agent({
     try {
       const response = await invoke<Message>('agent_turn', {
         turn: {
-          apiKey,
+          apiKey: chatgpt ? '' : apiKey,
           model,
           edit,
           control,
@@ -210,6 +217,7 @@ export function Agent({
       setPrompt((prev) => prev || prompt)
     } finally {
       try {
+        if (edit) await refreshProject()
         const rows = await invoke<Conversation[]>('agent_sessions')
         setItems(rows)
         if (current && rows.some((s) => s.id === current)) remember(current)
@@ -281,12 +289,30 @@ export function Agent({
             disabled={locked}
             aria-label="模型"
             value={model}
-            onChange={(e) => setModel(e.target.value)}
+            onChange={(e) => {
+              const next = e.target.value
+              if ((next === 'chatgpt') !== chatgpt) {
+                if (sessionId) {
+                  drafts.current.set(sessionId, prompt)
+                  setPrompt('')
+                }
+                remember()
+                setMessages([])
+                fail('')
+              }
+              setModel(next)
+              store(modelKey, next)
+            }}
           >
+            <option value="chatgpt">ChatGPT · Codex</option>
             <option value="deepseek-flash">DeepSeek V4.1 Flash</option>
             <option value="deepseek-v4-pro">DeepSeek V4 Pro</option>
           </select>
-          <button className="icon" title="配置 DeepSeek API" onClick={configure}>
+          <button
+            className="icon"
+            title={chatgpt ? 'ChatGPT 登录与账号' : '配置 DeepSeek API'}
+            onClick={() => configure(chatgpt)}
+          >
             <KeyRound />
           </button>
           <button className="secondary" onClick={tools}>
@@ -331,7 +357,7 @@ export function Agent({
               </div>
             </div>
           ) : (
-            <TranscriptView messages={messages} />
+            <TranscriptView messages={messages} provider={provider} />
           )}
           {busy && (
             <div className="row activity accent">
@@ -424,9 +450,9 @@ export function Agent({
           </div>
         </div>
         <small className="row">
-          任务和工具读取的内容会发送给 DeepSeek。请只打开可信项目。
+          任务和工具读取的内容会发送给 {provider}。请只打开可信项目。
           <span className="grow" />
-          DSH · 0.4.0-rc.1
+          {chatgpt ? 'Codex · 0.180.0' : 'DSH · 0.4.0-rc.1'}
         </small>
       </section>
     </div>

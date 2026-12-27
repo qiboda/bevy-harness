@@ -8,7 +8,6 @@ import {
   Download,
   Folder,
   FolderOpen,
-  GitBranch,
   Layers3,
   Plus,
   X,
@@ -16,7 +15,16 @@ import {
   Clock3,
   HardDrive,
 } from 'lucide-react'
-import { type Chain, type Environment, type Project, invoke, read, store } from './types'
+import { EngineChoice } from './Engine'
+import {
+  type EngineMode,
+  type Chain,
+  type Environment,
+  type Project,
+  invoke,
+  read,
+  store,
+} from './types'
 import { Busy } from './ui'
 import { Island } from './Island'
 
@@ -59,6 +67,7 @@ export function Launcher({
 }: Props) {
   const [recent, setRecent] = useState(recentProjects)
   const [creating, create] = useState(false)
+  const [mode, setMode] = useState<EngineMode>('shared')
   const [name, setName] = useState('')
   const [template, choose] = useState<'2d' | '3d'>('2d')
   const [parent, location] = useState(read('gameParent', env?.defaultParent ?? ''))
@@ -68,6 +77,19 @@ export function Launcher({
   const dir = engine?.ready ? engine.path : ''
   const busy = !!pending || loading
   const fullPath = join(parent, name.trim())
+  const selectedEngine =
+    mode === 'shared'
+      ? engine
+      : {
+          path: env
+            ? join(
+                parent ? join(parent, name.trim() || 'my_game') : 'my_game',
+                env.projectEngine.replaceAll('/', parent.includes('\\') ? '\\' : '/'),
+              )
+            : '',
+          ready: false,
+          development: false,
+        }
   const clear = () => {
     clearError()
     fail('')
@@ -101,9 +123,14 @@ export function Launcher({
   }
   const submit = () =>
     execute('正在创建游戏项目…', async () => {
-      if (!dir) await downloadEngine()
-      setPending('正在创建游戏项目…')
-      const project = await invoke<string>('create_project', { name: name.trim(), parent, template })
+      if (!selectedEngine?.ready) setPending('正在从 GitHub 下载并验证 harness 分支…')
+      const project = await invoke<string>('create_project', {
+        name: name.trim(),
+        parent,
+        template,
+        mode,
+      })
+      if (mode === 'shared') onDownloaded()
       store('gameParent', parent)
       await open(project)
     })
@@ -135,6 +162,7 @@ export function Launcher({
                   onClick={() => {
                     clear()
                     if (!parent) location(env?.defaultParent || '')
+                    setMode('shared')
                     create(true)
                   }}
                 >
@@ -198,7 +226,7 @@ export function Launcher({
               </div>
               <div className="row startLabel">
                 <HardDrive />
-                Bevy 引擎
+                共享引擎
               </div>
               <div className="engineTile row">
                 <span className="tileIcon">
@@ -211,7 +239,7 @@ export function Launcher({
                       {dir}
                     </code>
                   ) : (
-                    <small>从 GitHub 下载后可打开官方示例</small>
+                    <small title={engine?.path}>下载一次，供多个游戏和示例使用</small>
                   )}
                 </div>
                 {dir ? (
@@ -307,24 +335,18 @@ export function Launcher({
                     ))}
                   </div>
                 </div>
-                <div className="engineNote">
-                  <div className="row">
-                    <GitBranch />
-                    {engine?.development ? '开发引擎 · 本地源码' : 'qiboda/bevy · harness'}
-                    <span className="grow" />
-                    {dir && (
-                      <small className="accent row">
-                        <Check />
-                        已就绪
-                      </small>
-                    )}
-                  </div>
-                  <small className="ellipsis" title={engine?.path}>
-                    {dir || '首次创建时将用 Git 下载此分支，后续项目会复用。'}
-                  </small>
-                </div>
+                {selectedEngine && (
+                  <EngineChoice
+                    mode={mode}
+                    engine={selectedEngine}
+                    choose={(id) => {
+                      setMode(id)
+                      clear()
+                    }}
+                  />
+                )}
                 <button className="primary submit" disabled={!env || !parent || !validName}>
-                  {dir ? '创建并打开' : '下载引擎并创建'}
+                  {selectedEngine?.ready ? '创建并打开' : '下载引擎并创建'}
                   <ArrowRight />
                 </button>
               </fieldset>

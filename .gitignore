@@ -2,6 +2,7 @@
 /agent/node_modules/
 /dist/
 /target/
+/engines/
 /src-tauri/gen/
 /src-tauri/icons/android/
 /src-tauri/icons/ios/

@@ -73,6 +73,78 @@ pub async fn agent_turn(
     result
 }
 
+fn runtime_dir() -> Result<PathBuf> {
+    let exe = env::current_exe()?;
+    let root = if cfg!(debug_assertions) {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .unwrap()
+            .join("agent")
+    } else {
+        exe.parent().context("无法定位安装目录")?.join("agent")
+    };
+    Ok(root)
+}
+
+const CODEX_BIN: &str =
+    "node_modules/@openai/codex-win32-x64/vendor/x86_64-pc-windows-msvc/bin/codex.exe";
+
+#[tauri::command]
+pub async fn chatgpt_login(start: bool) -> Response<bool> {
+    background(move || {
+        let root = runtime_dir()?;
+        let exe = root.join(CODEX_BIN);
+        ensure!(exe.is_file(), "缺少内置 Codex，请重新安装 Agent 运行时");
+        let command = || {
+            let mut cmd = Command::new(&exe);
+            cmd.current_dir(&root)
+                .arg("login")
+                .stdin(Stdio::null())
+                .env_remove("BEVY_HARNESS_API_KEY")
+                .env_remove("DEEPSEEK_API_KEY")
+                .env_remove("OPENAI_API_KEY")
+                .env_remove("CODEX_API_KEY");
+            #[cfg(windows)]
+            {
+                use std::os::windows::process::CommandExt;
+                cmd.creation_flags(0x08000000);
+            }
+            cmd
+        };
+        let signed_in = || -> Result<bool> {
+            let out = command()
+                .arg("status")
+                .output()
+                .context("无法检查 ChatGPT 登录状态")?;
+            Ok(out.status.success()
+                && [&out.stdout, &out.stderr].iter().any(|bytes| {
+                    String::from_utf8_lossy(bytes).contains("Logged in using ChatGPT")
+                }))
+        };
+        let ready = signed_in()?;
+        if !start || ready {
+            return Ok(ready);
+        }
+        // Codex opens and handles browser auth. Never forward login output or tokens to the WebView.
+        let mut child = command()
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()?;
+        let begin = Instant::now();
+        while child.try_wait()?.is_none() {
+            if begin.elapsed() > Duration::from_secs(300) {
+                let _ = child.kill();
+                let _ = child.wait();
+                bail!("登录超时，请重试");
+            }
+            thread::sleep(Duration::from_millis(250));
+        }
+        ensure!(signed_in()?, "未完成 ChatGPT 登录，请检查浏览器并重试");
+        Ok(true)
+    })
+    .await
+}
+
 fn execute(
     project: &Project,
     base: PathBuf,
@@ -84,36 +156,42 @@ fn execute(
         !turn.prompt.trim().is_empty() && turn.prompt.len() <= 100_000,
         "请输入有效的任务内容"
     );
+    let chatgpt = turn.model == "chatgpt";
     ensure!(
-        matches!(turn.model.as_str(), "deepseek-flash" | "deepseek-v4-pro"),
+        chatgpt || matches!(turn.model.as_str(), "deepseek-flash" | "deepseek-v4-pro"),
         "模型不可用"
     );
     ensure!(turn.port != 0, "应用正在启动，请等待 BRP 端口");
     project.target(&turn.target)?;
     let exe = env::current_exe()?;
-    let root = if cfg!(debug_assertions) {
-        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .parent()
-            .unwrap()
-            .join("agent")
-    } else {
-        exe.parent().context("无法定位安装目录")?.join("agent")
-    };
+    let root = runtime_dir()?;
     let node = root.join("node_modules/node-win-x64/bin/node.exe");
     let bridge = root.join("bridge.mjs");
     ensure!(
         node.is_file()
             && bridge.is_file()
             && root
-                .join("node_modules/@deepseek-ai/dsh/lib/bin.js")
+                .join(if chatgpt {
+                    CODEX_BIN
+                } else {
+                    "node_modules/@deepseek-ai/dsh/lib/bin.js"
+                })
                 .is_file(),
         "缺少随应用分发的 Agent 运行时。请保留 exe 旁的 agent 目录，开发环境请先运行 npm run agent:install。"
     );
     let home = sessions::home(&base, &project.root);
     if let Some(id) = &turn.session_id {
+        ensure!(
+            id.starts_with("chatgpt-") == chatgpt,
+            "切换 Agent 时请新建对话"
+        );
         sessions::check(&home, &project.root, id)?;
     }
-    let api_key = credentials::resolve_key(&turn.api_key)?;
+    let api_key = if chatgpt {
+        String::new()
+    } else {
+        credentials::resolve_key(&turn.api_key)?
+    };
     let input = json!({"project":project.root,"toolchain":project.toolchain,"home":home,"exe":exe,
         "port":turn.port,"edit":turn.edit,"control":turn.control,"sessionId":turn.session_id,
         "apiKey":api_key,"model":turn.model,"prompt":turn.prompt,"target":turn.target});
@@ -131,10 +209,10 @@ fn execute(
         let key = k.to_string_lossy().to_ascii_uppercase();
         if key.starts_with("DSH_")
             || key.starts_with("DEEPSEEK_")
-            || matches!(
-                key.as_str(),
-                "NODE_PATH" | "NODE_OPTIONS" | "BEVY_HARNESS_TEST_URL"
-            )
+            || key.starts_with("OPENAI_")
+            || key.starts_with("BEVY_HARNESS_")
+            || (key.starts_with("CODEX_") && key != "CODEX_HOME")
+            || matches!(key.as_str(), "NODE_PATH" | "NODE_OPTIONS")
         {
             cmd.env_remove(k);
         }

@@ -25,9 +25,12 @@ export type Project = {
   toolchain: Chain
   targets: Target[]
 }
+export type EngineMode = 'shared' | 'project'
+export type EngineStatus = { path: string; development: boolean; ready: boolean }
 export type Environment = {
   exe: string
-  engine: { path: string; development: boolean; ready: boolean }
+  engine: EngineStatus
+  projectEngine: string
   defaultParent: string | null
   tools: { name: string; description: string; inputSchema: object }[]
   controls: string[]

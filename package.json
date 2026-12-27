@@ -1,0 +1,33 @@
+{
+  "name": "bevy-harness",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host localhost --port 1420 --strictPort",
+    "build": "tsc --noEmit && vite build",
+    "tauri": "tauri",
+    "agent:install": "npm ci --prefix agent --ignore-scripts --no-audit --no-fund",
+    "agent:test": "node scripts/agent-smoke.mjs",
+    "desktop": "node scripts/prepare-agent.mjs && tauri dev",
+    "pack": "node scripts/prepare-agent.mjs && tauri build --config src-tauri/agent.conf.json --no-bundle",
+    "installer": "node scripts/prepare-agent.mjs && tauri build --config src-tauri/agent.conf.json --bundles nsis"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "^2",
+    "highlight.js": "^11.13.0",
+    "lucide-react": "^0.577.0",
+    "react": "^19",
+    "react-dom": "^19",
+    "react-markdown": "^10.1.0",
+    "remark-gfm": "^4.0.1"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "prettier": "^3.10.3",
+    "typescript": "^5.9",
+    "vite": "^7"
+  }
+}

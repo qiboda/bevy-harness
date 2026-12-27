@@ -1,0 +1,26 @@
+[package]
+name = "bevy-harness"
+version = "0.1.0"
+edition = "2024"
+default-run = "bevy-harness"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+rfd = "0.17"
+bevy-harness-core = { path = "../crates/harness" }
+serde_json = "1"
+anyhow = "1"
+command-group = "5"
+serde = { version = "1", features = ["derive"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Security_Credentials"] }
+
+[features]
+custom-protocol = ["tauri/custom-protocol"]
+
+[dev-dependencies]
+tempfile = "3"

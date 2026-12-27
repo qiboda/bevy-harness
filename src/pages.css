@@ -1,0 +1,738 @@
+.page {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  padding: clamp(18px, 2.3vw, 38px);
+  gap: 16px;
+}
+.ecs,
+.history,
+.recordDetail {
+  display: flex;
+  flex-direction: column;
+}
+.heading {
+  gap: 14px;
+  min-height: 40px;
+  margin-bottom: 18px;
+}
+.heading h1 + button {
+  margin-left: auto;
+}
+.block {
+  padding: 22px 25px;
+  margin: 0 0 18px;
+}
+.block p,
+dialog p {
+  margin: 14px 0;
+  user-select: text;
+}
+.block small {
+  display: block;
+  margin-top: 9px;
+}
+.block pre,
+dialog pre,
+details pre {
+  background: #101215;
+  padding: 14px 17px;
+  border: 1px solid var(--edge);
+  border-radius: 7px;
+  margin: 15px 0;
+  color: #c9d4df;
+  max-height: 40vh;
+  overflow: auto;
+}
+details {
+  border-bottom: 1px solid var(--edge);
+  padding: 8px 0;
+}
+details:last-child {
+  border: 0;
+}
+summary {
+  min-height: 33px;
+  list-style: none;
+  color: var(--sub);
+  font-size: 13px;
+  word-break: break-word;
+}
+summary::before {
+  content: '›';
+  font-size: 19px;
+  color: #9ba5af;
+  padding: 0 3px;
+}
+details[open] > summary::before {
+  transform: rotate(90deg);
+}
+summary code {
+  color: var(--mint);
+  min-width: 126px;
+}
+.ecs .heading {
+  margin: 0;
+}
+.ecs > div.row input {
+  min-width: 250px;
+  height: 37px;
+}
+.explorer {
+  display: grid;
+  grid-template-columns: minmax(195px, 30%) 1fr;
+  flex: 1;
+  min-height: 0;
+}
+.entities {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 12px 8px;
+  border-right: 1px solid var(--edge);
+}
+.entities .search {
+  flex-shrink: 0;
+}
+.vectors {
+  display: grid;
+  gap: 8px;
+  margin: 7px 0 14px;
+  font: 13px var(--mono);
+}
+.vectors > div {
+  display: grid;
+  grid-template-columns: 94px repeat(4, minmax(0, 1fr));
+  align-items: center;
+  gap: 6px;
+}
+.vectors span {
+  color: var(--sub);
+}
+.vectors button {
+  background: #121418;
+  border: 1px solid #33373c;
+  justify-content: flex-start;
+  padding: 7px;
+  overflow: hidden;
+}
+.vectors button:hover {
+  border-color: #56c1a2;
+}
+.vectors b {
+  color: #ef8b83;
+}
+.vectors button:nth-of-type(2) b {
+  color: #a4dd80;
+}
+.vectors button:nth-of-type(3) b {
+  color: #79b4ff;
+}
+.vectors button:nth-of-type(4) b {
+  color: #bc9fff;
+}
+@media (max-width: 1100px) {
+  .vectors > div {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .vectors span {
+    grid-column: 1/-1;
+  }
+  .vectors button {
+    font-size: 12px;
+    padding: 5px;
+    gap: 4px;
+  }
+}
+.entities .scroll {
+  padding-top: 10px;
+}
+.entities button {
+  font-size: 13px;
+  padding: 0 9px;
+}
+.entities svg {
+  width: 14px;
+}
+.inspect {
+  padding: 16px 21px;
+}
+.inspect code {
+  font-size: 12px;
+  color: var(--muted);
+}
+.inspect > div:first-child {
+  margin-bottom: 10px;
+}
+.inspect details pre {
+  margin: 7px 0;
+}
+.inspect summary svg {
+  color: #ad97e2;
+  width: 15px;
+}
+dialog {
+  background: #1b2028;
+  color: inherit;
+  border: 1px solid #3a3f47;
+  box-shadow: 0 20px 58px #0008;
+  width: 530px;
+  border-radius: 14px;
+  padding: 0;
+  max-height: 90vh;
+}
+dialog:has(pre) {
+  width: min(820px, 85vw);
+}
+dialog > div {
+  padding: 22px 25px 25px;
+}
+dialog::backdrop {
+  background: #06080ba8;
+  backdrop-filter: blur(4px);
+}
+dialog h2 {
+  overflow-wrap: anywhere;
+  font-size: 18px;
+}
+dialog form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  margin-top: 14px;
+}
+dialog form .end {
+  margin-top: 8px;
+}
+dialog label {
+  font-size: 13px;
+  color: var(--sub);
+}
+dialog label:not(.row) {
+  display: flex;
+  gap: 7px;
+  flex-direction: column;
+}
+dialog form small {
+  margin-top: -9px;
+}
+dialog input,
+dialog textarea,
+dialog select {
+  color: var(--text);
+}
+.errorBar {
+  background: #49272b;
+  color: #ffb5ac;
+  padding: 6px 20px;
+  max-height: 115px;
+  overflow: auto;
+  user-select: text;
+  overflow-wrap: anywhere;
+}
+.spin {
+  animation: spin 1.4s linear infinite;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.agent:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.agent[hidden] {
+  display: none;
+}
+.agentIntro {
+  max-width: 760px;
+  margin: auto;
+  text-align: center;
+  padding: 28px 0;
+}
+.chat {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  gap: 6px;
+}
+.chat > * {
+  flex-shrink: 0;
+}
+.agentIntro > svg {
+  width: 36px;
+  height: 36px;
+  margin-bottom: 10px;
+}
+.agentIntro h2 {
+  font-size: 21px;
+  margin-bottom: 6px;
+}
+.agentIntro .row {
+  justify-content: center;
+  margin-top: 26px;
+  flex-wrap: wrap;
+}
+.agentIntro button {
+  padding: 14px 16px;
+  font-size: 13px;
+}
+.agentIntro button svg:first-child {
+  color: var(--mint);
+}
+.agentIntro button svg:last-child {
+  color: var(--muted);
+  width: 14px;
+  margin-left: 6px;
+}
+.agentIntro button:hover {
+  border-color: #55ab90;
+}
+.composer {
+  padding: 12px 16px;
+  flex: none;
+}
+.composer:focus-within {
+  border-color: #4a9d81;
+}
+.composer textarea {
+  display: block;
+  width: 100%;
+  padding: 10px 0;
+  font: inherit;
+  resize: none;
+  background: none;
+  border: 0;
+}
+.composer label {
+  font-size: 13px;
+  color: var(--sub);
+  margin-right: 10px;
+  gap: 6px;
+}
+.chatLine {
+  padding: 8px 16px;
+}
+.chatLine p {
+  color: inherit;
+  white-space: pre-wrap;
+  user-select: text;
+}
+.chatLine.user {
+  background: var(--surface);
+  border-radius: 10px;
+  padding: 10px 16px 15px;
+  margin: 8px 0;
+}
+.chatLine.final strong {
+  color: var(--mint);
+}
+.activity {
+  color: var(--muted);
+  font-size: 13px;
+  gap: 8px;
+  padding: 0 16px;
+  overflow-wrap: anywhere;
+}
+.activity svg {
+  width: 14px;
+}
+.settingTabs {
+  margin: 18px 0 20px;
+}
+.settingTabs button {
+  flex: 1;
+}
+.sessionsPanel {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: none;
+  padding: 0 16px;
+  gap: 12px;
+}
+.sessionsPanel .startChat {
+  height: 39px;
+}
+.threads {
+  margin: 0 -6px;
+  padding: 0 3px 16px;
+}
+.threads .caption {
+  margin-top: 12px;
+}
+.threads .center {
+  margin-top: 34px;
+}
+.thread {
+  padding-left: 5px;
+  height: 40px;
+}
+.thread .grow {
+  font-size: 13px;
+}
+.thread .grow svg {
+  width: 15px;
+}
+.thread .more {
+  opacity: 0;
+}
+.thread:hover .more,
+.thread.selected .more,
+.thread:focus-within .more {
+  opacity: 1;
+}
+.conversationHead {
+  border-bottom: 1px solid var(--edge);
+  padding-bottom: 14px;
+}
+.conversationHead h2 {
+  font-size: 17px;
+  font-weight: 550;
+}
+.conversationHead select {
+  height: 37px;
+  font-size: 13px;
+}
+.agent .chat {
+  padding-right: 4px;
+}
+.composer .targetPicker {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  position: relative;
+  max-width: 70%;
+  min-width: 0;
+  color: var(--sub);
+}
+.targetPicker svg {
+  width: 14px;
+}
+.targetPicker select {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  width: 100%;
+  padding: 0;
+}
+.targetPicker:focus-within,
+.targetPicker:hover {
+  color: var(--mint);
+}
+.chatLine .answer {
+  user-select: text;
+  overflow-wrap: anywhere;
+  line-height: 1.75;
+}
+.answer p {
+  color: inherit;
+  white-space: normal;
+}
+.answer p,
+.answer ul,
+.answer ol,
+.answer pre,
+.answer .tableWrap,
+.answer blockquote {
+  margin: 8px 0;
+}
+.answer ul,
+.answer ol {
+  padding-left: 22px;
+}
+.answer h1,
+.answer h2,
+.answer h3,
+.answer h4 {
+  font-size: 16px;
+  margin: 14px 0 6px;
+}
+.answer :not(pre) > code {
+  background: var(--soft);
+  border-radius: 4px;
+  padding: 2px 5px;
+  color: #abe6d1;
+}
+.answer pre,
+.answer .tableWrap {
+  overflow: auto;
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+  background: var(--rail);
+}
+.answer pre {
+  padding: 14px;
+  white-space: pre;
+}
+.answer table {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 13px;
+}
+.answer th,
+.answer td {
+  padding: 7px 12px;
+  text-align: left;
+  vertical-align: top;
+}
+.answer th {
+  background: var(--soft);
+}
+.answer td {
+  border-top: 1px solid var(--edge);
+}
+.answer blockquote {
+  border-left: 3px solid var(--edge);
+  padding-left: 12px;
+  color: var(--sub);
+}
+
+.keyHelp {
+  margin: 15px 0 0;
+}
+.keyHelp div {
+  display: flex;
+  justify-content: space-between;
+  padding: 12px 0;
+  border-top: 1px solid var(--edge);
+  color: var(--sub);
+}
+.keyHelp kbd {
+  font-size: 12px;
+  color: var(--text);
+  padding: 2px 8px;
+}
+dialog input[type='number'] {
+  width: 130px;
+}
+dialog textarea:disabled {
+  opacity: 0.5;
+}
+.errorBar {
+  flex: none;
+}
+.connectionOptions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 18px;
+}
+.connectionOptions .block {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 0;
+}
+.connectionOptions .block > div,
+.connectionOptions button {
+  max-width: 100%;
+}
+.connectionOptions .block p {
+  flex: 1;
+  font-size: 14px;
+  line-height: 1.8;
+}
+.connectionOptions .block small {
+  display: flex;
+}
+.connectPage,
+.page:has(.block) {
+  width: 100%;
+  max-width: 1260px;
+  margin: auto;
+}
+.explorer {
+  grid-template-columns: minmax(220px, 28%) minmax(0, 1fr);
+}
+.entities button.selected {
+  color: var(--mint);
+}
+.inspect h2 {
+  max-width: 60%;
+}
+.history .heading {
+  margin: 0;
+}
+.historyFilter .search {
+  width: clamp(240px, 25vw, 420px);
+}
+.historyFilter select {
+  height: 36px;
+  padding: 5px 12px;
+  font-size: 13px;
+}
+.historyFilter button.secondary {
+  height: 36px;
+  max-width: 34%;
+  font-size: 13px;
+}
+.historyBody {
+  flex: 1;
+  display: grid;
+  grid-template-columns: clamp(255px, 24vw, 360px) minmax(0, 1fr);
+  min-height: 0;
+}
+.recordList {
+  border-right: 1px solid var(--edge);
+  padding: 8px;
+}
+.record {
+  width: 100%;
+  display: block;
+  text-align: left;
+  padding: 13px;
+  margin-bottom: 3px;
+}
+.record .row {
+  gap: 8px;
+}
+.record b {
+  font-size: 14px;
+  font-weight: 570;
+}
+.record > small {
+  font-size: 12px;
+  margin: 5px 0 0 15px;
+}
+.record:hover {
+  background: var(--soft);
+}
+.record[aria-current='true'] {
+  background: #71e7b813;
+  box-shadow: inset 0 0 0 1px #68dcb237;
+}
+.recordInfo {
+  padding: 20px 22px;
+  flex: none;
+}
+.recordInfo h2 {
+  font-size: 17px;
+}
+.recordInfo .row + .row {
+  margin-top: 10px;
+  font-size: 13px;
+  gap: 16px;
+  color: var(--sub);
+  flex-wrap: wrap;
+}
+.recordInfo .primary {
+  height: 34px;
+  font-size: 13px;
+}
+.recordDetail .toolbar {
+  border-top: 1px solid var(--edge);
+  padding-left: 21px;
+}
+.archived {
+  background: #101419;
+  padding: 16px 22px;
+  color: #d5dce6;
+}
+.empty {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  gap: 14px;
+}
+.empty > svg {
+  width: 36px;
+  height: 36px;
+  color: var(--muted);
+}
+.sessionsPanel .paneHeading {
+  padding: 0;
+  margin: 0 0 -12px;
+}
+.agent {
+  padding: 20px clamp(19px, 3vw, 66px);
+}
+.agent .composer,
+.agent .chat,
+.agent > small {
+  margin: 0 auto;
+  width: 100%;
+  max-width: 980px;
+}
+.agentIntro h2 {
+  overflow-wrap: anywhere;
+}
+.agentIntro .panel svg:last-child {
+  height: 14px;
+}
+.composer {
+  box-shadow: 0 6px 14px #0001;
+}
+.chatLine.user {
+  border: 1px solid var(--edge);
+}
+.composer .targetPicker {
+  max-width: calc(100% - 180px);
+}
+.composer .targetPicker code {
+  color: var(--mint);
+}
+@media (max-width: 1100px) {
+  .connectionOptions .block {
+    padding: 18px;
+  }
+  .historyBody {
+    grid-template-columns: 246px minmax(0, 1fr);
+  }
+  .recordInfo {
+    padding: 16px;
+  }
+  .recordInfo .row + .row {
+    gap: 10px;
+  }
+  .agentIntro button {
+    padding: 11px;
+    font-size: 12px;
+  }
+  .agentIntro .row {
+    gap: 7px;
+  }
+  .conversationHead select {
+    max-width: 168px;
+  }
+  .agent {
+    padding: 16px;
+  }
+  .agent .row {
+    gap: 7px;
+  }
+  .sessionsPanel {
+    padding: 0 12px;
+  }
+  .agent > small {
+    font-size: 11px;
+  }
+}
+@media (max-height: 740px) {
+  .agent:not([hidden]) {
+    gap: 9px;
+  }
+  .conversationHead {
+    padding-bottom: 10px;
+  }
+  .agentIntro {
+    padding: 12px 0;
+  }
+  .agentIntro .row {
+    margin-top: 16px;
+  }
+  .agentIntro > svg {
+    height: 28px;
+    width: 28px;
+    margin-bottom: 7px;
+  }
+  .composer textarea {
+    height: 78px;
+  }
+  .page {
+    padding: 14px 20px;
+  }
+}

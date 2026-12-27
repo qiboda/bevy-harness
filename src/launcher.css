@@ -1,0 +1,340 @@
+.launcher {
+  display: grid;
+  grid-template-columns: 43% 1fr;
+  height: 100%;
+  background: #14181e;
+}
+.splash {
+  position: relative;
+  isolation: isolate;
+  background: radial-gradient(ellipse at 53% 44%, #204341 0%, #15292f 35%, #101b23 62%, #0e141b 86%);
+  border-right: 1px solid #29343b;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+}
+.splash:before,
+.splash:after {
+  position: absolute;
+  inset: 0;
+  content: '';
+  pointer-events: none;
+  z-index: -1;
+}
+.splash:before {
+  background:
+    linear-gradient(26.565deg, transparent 49%, #74d5c517 49.5%, #74d5c517 50.5%, transparent 51%),
+    linear-gradient(-26.565deg, transparent 49%, #74d5c517 49.5%, #74d5c517 50.5%, transparent 51%);
+  background-size: 72px 36px;
+  mask-image: radial-gradient(ellipse 95% 48% at 50% 69%, #0009, transparent);
+}
+.splash:after {
+  background-image: radial-gradient(#b5fae559 0.9px, transparent 1px);
+  background-size: 29px 29px;
+  opacity: 0.21;
+  mask-image: linear-gradient(180deg, transparent, #000 24%, #0005, transparent);
+}
+.splash .brand {
+  position: absolute;
+  top: clamp(28px, 5vh, 65px);
+  left: clamp(28px, 3.4vw, 68px);
+  gap: 12px;
+  font-size: clamp(22px, 1.95vw, 34px);
+  letter-spacing: -0.9px;
+  z-index: 1;
+}
+.splash .brand img {
+  width: 1.8em;
+  height: 1.8em;
+}
+.island {
+  display: block;
+  width: min(95%, 76vh, 760px);
+  height: auto;
+  filter: drop-shadow(0 26px 26px #05101e80);
+  transform: translateY(3%);
+}
+.launchScroll {
+  display: flex;
+  padding: 38px min(7.2vw, 145px);
+  min-width: 0;
+  flex-direction: column;
+}
+.startContent {
+  width: 100%;
+  max-width: 584px;
+  margin: auto;
+  flex: none;
+}
+.startContent h1 {
+  font-size: clamp(27px, 2.2vw, 38px);
+  letter-spacing: -0.7px;
+  font-weight: 620;
+  line-height: 1.4;
+  margin-bottom: 24px;
+}
+.startActions,
+.templateGrid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+}
+.startActions button,
+.newGame .submit {
+  height: 48px;
+  font-size: 15px;
+  font-weight: 600;
+  border-radius: 8px;
+}
+.startActions button svg {
+  width: 19px;
+  height: 19px;
+  stroke-width: 2;
+}
+.startLabel {
+  margin: clamp(26px, 4.6vh, 54px) 0 11px;
+  color: #b3becd;
+  font-weight: 500;
+  font-size: 14px;
+  gap: 8px;
+}
+.startLabel svg {
+  width: 16px;
+}
+.recents {
+  min-height: clamp(134px, 21vh, 210px);
+  max-height: clamp(164px, 29vh, 370px);
+}
+.noRecent {
+  height: clamp(134px, 21vh, 210px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  color: var(--sub);
+  gap: 6px;
+  border: 1px dashed #303840;
+  border-radius: 10px;
+  background: #11151a;
+}
+.noRecent svg {
+  color: #68798e;
+  width: 29px;
+  height: 29px;
+  margin-bottom: 6px;
+}
+.noRecent small {
+  font-size: 13px;
+}
+.recent {
+  gap: 4px;
+  padding: 0 9px;
+  border-radius: 8px;
+}
+.recent:hover,
+.recent:focus-within {
+  background: #ffffff07;
+}
+.recent > button.grow {
+  height: 73px;
+  gap: 14px;
+  text-align: left;
+}
+.recent .icon {
+  opacity: 0;
+}
+.recent:hover .icon,
+.recent:focus-within .icon {
+  opacity: 1;
+}
+.tileIcon {
+  width: 40px;
+  height: 40px;
+  border: 1px solid #333e4e;
+  color: #a0bde9;
+  background: #222c3a;
+  border-radius: 9px;
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+.tileIcon svg {
+  width: 21px;
+  height: 21px;
+}
+.recent b,
+.engineTile b {
+  display: block;
+  font-weight: 560;
+  font-size: 15px;
+}
+.recent code,
+.engineTile code,
+.engineTile small,
+.engineNote > small {
+  display: block;
+  font-size: 12px;
+  color: var(--muted);
+  margin-top: 4px;
+}
+.engineTile {
+  padding: 17px 18px;
+  border: 1px solid #313943;
+  background: #1b2129;
+  border-radius: 10px;
+  gap: 14px;
+}
+.engineTile .tileIcon {
+  background: #77e3b812;
+  border-color: #65d7ad24;
+}
+.engineTile img {
+  width: 26px;
+  height: 26px;
+}
+.openEngine,
+.textAction {
+  color: var(--mint);
+  font-size: 13px;
+  gap: 4px;
+}
+.openEngine svg {
+  width: 15px;
+}
+.backLink {
+  color: var(--muted);
+  margin-bottom: 16px;
+  gap: 6px;
+  font-size: 13px;
+}
+.backLink svg {
+  width: 16px;
+}
+.newGame fieldset {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+.newGame input,
+.newGame .secondary {
+  height: 42px;
+}
+.newGame label,
+.newGame .formLabel {
+  font-size: 14px;
+  color: var(--sub);
+}
+.newGame label {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.newGame .formLabel {
+  margin-bottom: 8px;
+}
+.newGame input {
+  color: var(--text);
+  background: #0e1218;
+}
+.templateGrid button {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  padding: 16px 18px;
+  text-align: left;
+  border: 1px solid #303945;
+  background: #1a2028;
+  color: #c8d1dc;
+  border-radius: 9px;
+  gap: 7px;
+}
+.templateGrid button[aria-pressed='true'] {
+  border-color: #58c9a2;
+  background: #56cc9f10;
+  color: var(--mint);
+}
+.templateGrid button:hover {
+  border-color: #60c69f;
+}
+.templateGrid .row svg {
+  width: 20px;
+  height: 20px;
+}
+.templateGrid .row svg:last-child {
+  width: 16px;
+  height: 16px;
+}
+.templateGrid small {
+  color: #a7b3c2;
+}
+.engineNote {
+  padding: 12px 16px;
+  border: 1px solid var(--edge);
+  background: #191e26;
+  border-radius: 8px;
+}
+.engineNote .row {
+  font-size: 13px;
+  gap: 6px;
+  color: var(--sub);
+}
+.engineNote .row small {
+  font-size: 12px;
+}
+.engineNote .row svg {
+  width: 15px;
+}
+.engineNote > small {
+  overflow-wrap: anywhere;
+}
+.startMessage {
+  margin-top: 16px;
+  color: var(--mint);
+  font-size: 13px;
+}
+.startError {
+  max-height: 126px;
+  padding: 10px 14px;
+  background: #f678720d;
+  border: 1px solid #d97d733d;
+  border-radius: 7px;
+  margin-top: 15px;
+  white-space: pre-wrap;
+}
+@media (max-width: 1100px) {
+  .launchScroll {
+    padding: 28px 4.2vw;
+  }
+  .engineTile {
+    padding: 14px;
+  }
+  .templateGrid button {
+    padding: 12px 14px;
+  }
+}
+@media (max-height: 740px) {
+  .launchScroll {
+    padding-top: 22px;
+    padding-bottom: 22px;
+  }
+  .startContent h1 {
+    font-size: 26px;
+    margin-bottom: 16px;
+  }
+  .newGame fieldset {
+    gap: 13px;
+  }
+  .newGame input,
+  .newGame .secondary {
+    height: 37px;
+  }
+  .newGame .submit {
+    height: 42px;
+  }
+  .backLink {
+    margin-bottom: 10px;
+  }
+  .templateGrid button {
+    padding: 12px 14px;
+  }
+}

@@ -1,7 +1,11 @@
 use crate::{
+    art::Studio,
     brp,
     project::{Project, Toolchain},
-    runner::{self, Runner},
+    regression,
+    review::Drafts,
+    runner,
+    tasks::Tasks,
 };
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Value, json};
@@ -10,17 +14,25 @@ use std::{
     path::PathBuf,
 };
 
+mod lore;
+mod scene;
+
+pub use lore::Session as LoreSession;
+
 pub struct Server {
     pub project: Project,
-    pub runner: Runner,
+    pub runner: Tasks,
     pub port: u16,
     pub control: bool,
     pub agent_edit: Option<bool>,
+    pub documents: Drafts,
+    pub art: Option<Studio>,
+    pub lore: Option<LoreSession>,
 }
 
 const VERSIONS: &[&str] = &["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 
-fn tool(name: &str, description: &str, fields: Value, required: &[&str]) -> Value {
+pub(crate) fn tool(name: &str, description: &str, fields: Value, required: &[&str]) -> Value {
     json!({"name":name,"description":description,"inputSchema":{
         "type":"object","properties":fields,"required":required,"additionalProperties":false
     }})
@@ -50,9 +62,12 @@ pub fn tools(control: bool) -> Vec<Value> {
         ),
         tool(
             "bevy_start",
-            "Start an asynchronous Cargo job. Frame mode uses Bevy CI to request AppExit after N frames. Poll bevy_status for logs and exit code.",
+            "Start a Cargo job. Use parallel:true to allow another concurrent job. Retain the returned id as runId for status, stop, live screenshots and BRP.",
             json!({
                 "target":key,"mode":{"enum":["check","test","run","frame"],"type":"string"},
+                "parallel":{"type":"boolean"},"headless":{"type":"boolean","description":"Offscreen GPU rendering, no OS window. Requires a visual-enabled managed run or frame target."},
+                "capture":{"type":"boolean","description":"Frame mode only. Save PNG at frames, wait for readback and exit. Read via bevy_screenshot with id."},
+                "perfetto":{"type":"boolean","description":"Run or frame only, when the target declares trace. Capture Bevy trace_chrome locally for Perfetto. The completed summary contains trace metadata."},
                 "autoBrp":{"type":"boolean","description":"Automatically enable the local bevy_harness feature and bind a dynamic port when supported. Set false to leave BRP to the application."},
                 "features":{"type":"array","items":{"type":"string"}},"release":{"type":"boolean"},"symbols":{"type":"boolean"},
                 "args":{"type":"array","items":{"type":"string"}},"frames":{"type":"integer","minimum":1,"maximum":1000000},
@@ -62,15 +77,15 @@ pub fn tools(control: bool) -> Vec<Value> {
         ),
         tool(
             "bevy_status",
-            "Get the current MCP job and up to 150 new output lines. Pass the last line number n as after.",
-            json!({"after":{"type":"integer","minimum":0},
+            "Use list:true for this session’s instances. Pass runId for one job and after for incremental output.",
+            json!({"runId":{"type":"string"},"list":{"type":"boolean"},"after":{"type":"integer","minimum":0},
                 "waitMs":{"type":"integer","minimum":0,"maximum":15000,"description":"Wait up to this many ms for completion or BRP availability before returning."}}),
             &[],
         ),
         tool(
             "bevy_stop",
-            "Stop this MCP session's active Cargo job and its descendants.",
-            json!({}),
+            "Stop one of this session's jobs and its descendants by runId.",
+            json!({"runId":{"type":"string"}}),
             &[],
         ),
         tool(
@@ -81,36 +96,98 @@ pub fn tools(control: bool) -> Vec<Value> {
         ),
         tool(
             "bevy_brp",
-            "Call the local Bevy Remote Protocol. Use app.info, world.query with {data:{}}, then world.inspect with {entity:\"1v0\"}. For diagnostics use diagnostics.get.",
+            if control {
+                "Call BRP on the selected game. Inspect with world.inspect {entity,include_relationships:true} before edits. world.mutate_components takes {entity,component,path,value}, world.spawn_entity takes {components:{fullType:value}} and returns {entity}, world.despawn_entity takes {entity} and can remove descendants. Verify changes on the same run."
+            } else {
+                "Read BRP on the selected game. Use bevy_scene for summaries, world.query with {data:{}}, world.inspect with {entity,include_relationships:true}, world.get_components with {entity,components}, world.get_resources with {resource}, schedule.graph with {schedule_label} for the full graph."
+            },
             json!({
-                "method":{"type":"string","enum":methods},"params":{"type":"object","additionalProperties":true}
+                "runId":{"type":"string"},"method":{"type":"string","enum":methods},"params":{"type":"object","additionalProperties":true}
             }),
             &["method"],
         ),
+        tool(
+            "bevy_screenshot",
+            "See the live game render (PNG) or the last saved screenshot of a completed workspace run by id. Optionally compare to a saved baseline. A changed pixel has an RGB channel delta > 8.",
+            json!({"runId":{"type":"string"},"id":{"type":"string"},"baselineId":{"type":"string"}}),
+            &[],
+        ),
+        tool(
+            "bevy_regression",
+            "List approved local visual baselines with {}. Pass baselineId to replay that exact case. Poll bevy_status with the returned runId (id) for the regression verdict. Cannot change baselines.",
+            json!({"baselineId":{"type":"string"},"parallel":{"type":"boolean"}}),
+            &[],
+        ),
+        scene::tool(),
     ]
 }
 
+fn run_id(args: &Value) -> Result<Option<&str>> {
+    args.get("runId")
+        .map(|v| v.as_str().context("runId 应为字符串"))
+        .transpose()
+}
 impl Server {
     fn available_tools(&self) -> Vec<Value> {
         let mut list = tools(self.control);
         if let Some(edit) = self.agent_edit {
             list.push(tool("bevy_files","List a directory relative to the Cargo workspace. Start with an empty path. Pages of 200.",json!({"path":{"type":"string"},"offset":{"type":"integer","minimum":0}}),&[]));
             list.push(tool("bevy_read","Read up to 300 lines of Rust, manifests, shaders or text assets. Use workspace-relative paths.",json!({"path":{"type":"string"},"line":{"type":"integer","minimum":1}}),&["path"]));
-            if edit {
-                list.push(tool("bevy_edit","Replace one unique exact string in a project text file. Use empty before only to create a new file. Call bevy_project with refresh after changing targets.",json!({"path":{"type":"string"},"before":{"type":"string"},"after":{"type":"string"}}),&["path","before","after"]));
+            if !self.documents.only
+                && let Some(lore) = &self.lore
+            {
+                list.extend(lore.tools(edit));
             }
+            if edit {
+                let scope = if self.documents.only {
+                    "Only Markdown (.md) proposals are allowed."
+                } else {
+                    "Other supported text files are saved directly. Call bevy_project with refresh after changing targets."
+                };
+                list.push(tool("bevy_edit",&format!("Replace one unique exact string. Use empty before only to create a new file. Markdown changes always await user review in Documents. bevy_read sees this turn's proposed text. {scope}"),json!({"path":{"type":"string"},"before":{"type":"string"},"after":{"type":"string"}}),&["path","before","after"]));
+                if let Some(studio) = &self.art {
+                    list.extend(studio.tools());
+                }
+            }
+        }
+        if self.documents.only {
+            list.retain(|t| document_tool(t["name"].as_str().unwrap_or_default()));
         }
         list
     }
     fn call(&mut self, name: &str, args: Value) -> Result<Value> {
         if name == "bevy_project" && args["refresh"] == true {
-            self.project = Project::load(&self.project.root, Some(self.project.toolchain))?;
+            let fresh = Project::load(&self.project.root, Some(self.project.toolchain))?;
+            ensure!(
+                fresh.root == self.project.root,
+                "清单变更会切换工作区，已拒绝重新加载"
+            );
+            self.project = fresh;
         }
         let p = &self.project;
         Ok(match name {
             "bevy_files" if self.agent_edit.is_some() => crate::workspace::list(&p.root, &args)?,
-            "bevy_read" if self.agent_edit.is_some() => crate::workspace::source(&p.root, &args)?,
-            "bevy_edit" if self.agent_edit == Some(true) => crate::workspace::edit(&p.root, &args)?,
+            "bevy_read" if self.agent_edit.is_some() => self.documents.read(&p.root, &args)?,
+            "bevy_edit" if self.agent_edit == Some(true) => {
+                if !self.documents.only
+                    && let Some(lore) = &mut self.lore
+                    && lore.tracks(&args)
+                {
+                    lore.edit(&p.root, &args)?
+                } else {
+                    self.documents.edit(&p.root, &args)?
+                }
+            }
+            "bevy_lore" if self.agent_edit.is_some() => self
+                .lore
+                .as_ref()
+                .context("未启用 Lore")?
+                .query(&p.root, args)?,
+            "bevy_checkpoint" if self.agent_edit == Some(true) => self
+                .lore
+                .as_mut()
+                .context("未启用 Lore")?
+                .checkpoint(&p.root, args)?,
             "bevy_project" => {
                 let search = args["search"].as_str().unwrap_or("").to_lowercase();
                 let offset = args["offset"].as_u64().unwrap_or(0) as usize;
@@ -130,25 +207,49 @@ impl Server {
             "bevy_source" => {
                 json!({"source":p.source(args["target"].as_str().context("target required")?)?})
             }
-            "bevy_start" => json!(self.runner.start(
-                p,
-                serde_json::from_value(args)?,
-                if self.agent_edit.is_some() {
-                    "Agent"
+            "bevy_regression" if args.get("baselineId").is_none() => {
+                json!(regression::list(&p.root)?)
+            }
+            "bevy_start" | "bevy_regression" => {
+                let mut fields = args;
+                let parallel = fields
+                    .as_object_mut()
+                    .context("任务参数无效")?
+                    .remove("parallel");
+                ensure!(
+                    parallel == Some(json!(true)) || !self.runner.busy(),
+                    "已有任务在运行，请用 parallel:true 并按 runId 操作"
+                );
+                let spec = if name == "bevy_regression" {
+                    regression::load(
+                        &p.root,
+                        fields["baselineId"].as_str().context("需要 baselineId")?,
+                    )?
+                    .replay()
                 } else {
-                    "MCP"
-                }
-            )?),
+                    serde_json::from_value(fields)?
+                };
+                json!(self.runner.start(
+                    p,
+                    spec,
+                    if self.agent_edit.is_some() {
+                        "Agent"
+                    } else {
+                        "MCP"
+                    }
+                )?)
+            }
+            "bevy_status" if args["list"] == true => json!(self.runner.list()),
             "bevy_status" => {
+                let Some(job) = self.runner.select(run_id(&args)?)? else {
+                    return Ok(json!({"state":"idle"}));
+                };
                 let wait = args["waitMs"].as_u64().unwrap_or(0).min(15000);
                 let until = std::time::Instant::now() + std::time::Duration::from_millis(wait);
-                while std::time::Instant::now() < until
-                    && self.runner.busy()
-                    && !self.runner.brp_ready()
-                {
+                while std::time::Instant::now() < until && job.busy() && !job.brp_ready() {
                     std::thread::sleep(std::time::Duration::from_millis(100));
                 }
-                match self.runner.poll(args["after"].as_u64().unwrap_or(0)) {
+                match job.poll(args["after"].as_u64().unwrap_or(0)) {
                     Some(mut r) => {
                         let more = r.lines.len() > 150;
                         r.lines.truncate(150);
@@ -158,8 +259,11 @@ impl Server {
                 }
             }
             "bevy_stop" => {
-                self.runner.stop();
-                json!({"stopping":self.runner.busy()})
+                let job = self.runner.select(run_id(&args)?)?;
+                if let Some(job) = &job {
+                    job.stop();
+                }
+                json!({"stopping":job.is_some_and(|j|j.busy())})
             }
             "bevy_history" => {
                 if let Some(id) = args["id"].as_str() {
@@ -171,13 +275,53 @@ impl Server {
                 }
             }
             "bevy_brp" => brp::request(
-                self.runner.brp_port(self.port)?,
+                self.runner.connection(run_id(&args)?, self.port)?.1,
                 args["method"].as_str().context("method required")?,
                 args.get("params").cloned(),
                 self.control,
             )?,
+            "bevy_scene" => {
+                let (job, port) = self.runner.connection(run_id(&args)?, self.port)?;
+                scene::query(args, |method, params| {
+                    // A multi-request view must stay on the original instance.
+                    if let Some(job) = &job {
+                        ensure!(job.brp_port(0)? == port, "场景查询期间任务已结束");
+                    }
+                    brp::request(port, method, params, false)
+                })?
+            }
             _ => bail!("unknown tool {name}"),
         })
+    }
+
+    fn screenshot(&self, args: Value) -> Result<(Value, Option<String>)> {
+        #[derive(Default, serde::Deserialize)]
+        #[serde(rename_all = "camelCase", deny_unknown_fields)]
+        struct Request {
+            id: Option<String>,
+            baseline_id: Option<String>,
+            run_id: Option<String>,
+        }
+        run_id(&args)?;
+        let request: Request = serde_json::from_value(args)?;
+        ensure!(
+            request.run_id.is_none() || request.id.is_none(),
+            "历史 id 与实时 runId 不能同时使用"
+        );
+        let root = &self.project.root;
+        let mut picture = if let Some(id) = &request.id {
+            crate::visual::archived(root, id)?
+        } else {
+            self.runner
+                .screenshot(request.run_id.as_deref(), self.port)?
+        };
+        if let Some(id) = &request.baseline_id {
+            picture.compare(root, id)?;
+        }
+        Ok((
+            json!({"id":request.id,"image":picture.info,"comparison":picture.comparison}),
+            Some(picture.data),
+        ))
     }
 
     pub fn handle(&mut self, req: Value) -> Option<Value> {
@@ -196,12 +340,32 @@ impl Server {
             Some("tools/list") => json!({"tools":self.available_tools()}),
             Some("tools/call") => {
                 let args = params.get("arguments").cloned().unwrap_or(json!({}));
-                let (is_error, text) = match self.call(params["name"].as_str().unwrap_or(""), args)
+                let name = params["name"].as_str().unwrap_or("");
+                let result = if self.documents.only && !document_tool(name) {
+                    Err(anyhow::anyhow!("此工具不在文档建议权限内"))
+                } else if name == "bevy_screenshot" {
+                    self.screenshot(args)
+                } else if self.agent_edit == Some(true)
+                    && let Some(studio) = self.art.as_mut()
+                    && studio.allows(name)
                 {
-                    Ok(value) => (false, value.to_string()),
-                    Err(e) => (true, format!("{e:#}")),
+                    studio.call(name, args)
+                } else {
+                    self.call(name, args).map(|value| (value, None))
                 };
-                json!({"content":[{"type":"text","text":text}],"isError":is_error})
+                match result {
+                    Ok((value, image)) => {
+                        let mut content = vec![json!({"type":"text","text":value.to_string()})];
+                        if let Some(data) = image {
+                            content
+                                .push(json!({"type":"image","mimeType":"image/png","data":data}));
+                        }
+                        json!({"content":content,"isError":false})
+                    }
+                    Err(e) => {
+                        json!({"content":[{"type":"text","text":format!("{e:#}")}],"isError":true})
+                    }
+                }
             }
             _ => {
                 return Some(
@@ -233,32 +397,79 @@ impl Server {
     }
 }
 
+fn document_tool(name: &str) -> bool {
+    matches!(
+        name,
+        "bevy_project" | "bevy_source" | "bevy_files" | "bevy_read" | "bevy_edit"
+    )
+}
+
 pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
     let mut args = args;
     let mut root = None;
     let mut port = 15702;
+    let mut isolated = false;
     let mut control = false;
     let mut agent_edit = None;
+    let mut documents = Drafts::default();
+    let mut art_target = None;
+    let mut computer = false;
     let mut tc: Option<Toolchain> = None;
     while let Some(option) = args.next() {
         match option.as_str() {
             "--project" => root = Some(PathBuf::from(args.next().context("missing project path")?)),
             "--port" => port = args.next().context("missing port")?.parse()?,
             "--control" => control = true,
+            "--isolated" => isolated = true,
             "--agent-read" => agent_edit = Some(false),
             "--agent-edit" => agent_edit = Some(true),
+            "--documents-only" => documents.only = true,
+            "--agent-art" => art_target = Some(args.next().context("缺少美术资产目标")?),
+            "--agent-computer" => computer = true,
             "--toolchain" => tc = Some(serde_json::from_value(json!(args.next()))?),
             _ => bail!("unknown option {option}"),
         }
     }
-    ensure!(port != 0, "invalid port");
+    if isolated {
+        port = 0;
+    } else {
+        ensure!(port != 0, "invalid port");
+    }
+    ensure!(
+        !computer || art_target.is_some(),
+        "Computer Use 需要美术工具权限"
+    );
+    ensure!(
+        art_target.is_none() || agent_edit == Some(true),
+        "导入资产需要文件编辑权限"
+    );
+    ensure!(
+        !documents.only || (agent_edit.is_some() && !control && art_target.is_none()),
+        "文档建议不能同时开启美术工具或场景控制"
+    );
     let project = Project::load(&root.context("provide --project PATH")?, tc)?;
+    let _edit_lease = (agent_edit == Some(true))
+        .then(|| crate::branches::edit_lease(&project.root))
+        .transpose()?;
+    let art = art_target
+        .map(|key| Studio::new(&project, &key, computer))
+        .transpose()?;
+    let lore = if let Some(edit) = agent_edit
+        && !documents.only
+    {
+        LoreSession::open(&project.root, isolated && edit)
+    } else {
+        None
+    };
     let mut server = Server {
         project,
-        runner: Runner::default(),
+        runner: Tasks::new(isolated),
         port,
         control,
         agent_edit,
+        documents,
+        art,
+        lore,
     };
     let result = server.serve();
     server.runner.shutdown();

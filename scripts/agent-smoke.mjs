@@ -1,4 +1,4 @@
-// Real SDK, runtime, stdio MCP and Cargo. Only the Messages endpoint is simulated.
+// Real SDK, runtime, stdio MCP and Cargo. Simulate the Files and Messages endpoints.
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
@@ -7,15 +7,20 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { createServer } from 'node:http'
 import { createInterface } from 'node:readline'
+import { attachments } from './agent-attachments.mjs'
 
 const exe = resolve(process.argv[2] ?? 'target/debug/bevy-harness.exe')
 const agent = resolve(process.argv[3] ?? 'agent')
 const temp = await mkdtemp(join(tmpdir(), 'bevy-agent-'))
-const live = process.argv[4]
+const computer = process.argv.includes('--computer')
+const art = computer || process.argv.includes('--art')
+const live = process.argv[4]?.startsWith('--') ? undefined : process.argv[4]
+assert.ok(!live || !art, '美术工具测试仅可使用临时工程')
 const project = live ? resolve(live) : join(temp, 'demo game')
 const home = join(temp, 'private')
 const target = live ? 'bevy/example/3d_scene' : 'probe/bin/probe'
-const model = 'deepseek-flash'
+const model = process.argv.includes('--pro') ? 'deepseek-v4-pro' : 'deepseek-flash'
+const files = model === 'deepseek-flash' ? attachments : attachments.slice(0, 1)
 if (!live) {
   await mkdir(join(project, 'src'), { recursive: true })
   await writeFile(
@@ -30,9 +35,15 @@ let step = 0,
 const operations = live
   ? [
       ['bevy_project', { search: target }],
-      ['bevy_start', { target, mode: 'run', timeout: 240 }],
+      [
+        'bevy_start',
+        { target, mode: 'run', headless: true, features: ['bevy_ci_testing'], timeout: 240 },
+      ],
       ['bevy_status', { waitMs: 5000 }],
-      ['bevy_brp', { method: 'world.summarize' }],
+      ['bevy_scene', { view: 'state' }],
+      ['bevy_screenshot', {}],
+      ['bevy_scene', { view: 'cameras' }],
+      ['bevy_scene', { view: 'lights' }],
       ['bevy_stop', {}],
     ]
   : [
@@ -41,27 +52,118 @@ const operations = live
       ['bevy_start', { target, mode: 'check' }],
       ['bevy_status', { waitMs: 5000 }],
     ]
+if (!live && !art) {
+  await writeFile(join(project, '规则.md'), '旧版')
+  operations.push(
+    ['bevy_edit', { path: '规则.md', before: '旧版', after: '草稿' }],
+    ['bevy_read', { path: '规则.md' }],
+    ['bevy_edit', { path: '规则.md', before: '草稿', after: '旧版' }],
+  )
+}
+if (art) {
+  operations.push([
+    'bevy_blender',
+    {
+      name: 'gem',
+      format: computer ? 'draft' : 'glb',
+      objects: [{ shape: 'ico', color: '#4C99FF' }],
+    },
+  ])
+  if (computer) operations.push(['bevy_computer', { action: 'export', frame: 1, format: 'glb' }])
+}
 const server = createServer(async (req, res) => {
   try {
+    if (req.url === '/v1/files') {
+      const form = await new Response(req, { headers: req.headers }).formData()
+      const file = form.get('file')
+      assert.ok(file.type.startsWith('image/') && file.size > 0)
+      res.setHeader('content-type', 'application/json')
+      res.end(
+        JSON.stringify({
+          id: 'file-fixture',
+          type: 'file',
+          filename: file.name,
+          mime_type: file.type,
+          size_bytes: file.size,
+          created_at: new Date().toISOString(),
+        }),
+      )
+      return
+    }
+    req.setEncoding('utf8')
     let raw = ''
     for await (const chunk of req) raw += chunk
     const body = JSON.parse(raw)
     assert.equal(body.model, model)
+    // DSH appends a replacement system section to the conversation on permission changes.
+    const context = JSON.stringify([body.system, body.messages])
+    const start = context.lastIndexOf('You are the Bevy game development agent')
+    assert.ok(start >= 0)
+    const instructions = context.slice(start)
+    assert.ok(instructions.includes('Foam-compatible Markdown'))
+    assert.ok(instructions.includes('docs/index.md') && instructions.includes('[[战斗#闪避]]'))
+    assert.equal(instructions.includes('File editing is disabled'), second || !!live)
+    assert.equal(instructions.includes('copyable draft'), second || !!live)
+    if (!live && !step) {
+      const content = body.messages.flatMap((message) => message.content)
+      assert.ok(content.some((block) => block.text?.includes(attachments[0].data)))
+      const image = content.find((block) => block.type === 'image')
+      if (model === 'deepseek-flash') {
+        assert.deepEqual(image?.source, { type: 'file', file_id: 'file-fixture' })
+      } else assert.equal(image, undefined)
+    }
     const names = body.tools.map((t) => t.name)
     if (!step || second) console.log(req.url, names)
+    if (!art && second) {
+      assert.ok(instructions.includes('document sidebar'))
+      assert.ok(!names.some((n) => n.endsWith('bevy_start') || n.endsWith('bevy_brp')))
+      assert.ok(!names.some((n) => n.endsWith('bevy_scene')))
+    } else {
+      assert.ok(names.some((n) => n.endsWith('bevy_scene')))
+      assert.ok(instructions.includes('bevy_scene'))
+      assert.ok(instructions.includes('Scene control is disabled'))
+    }
     assert.ok(names.some((n) => n.endsWith('bevy_read')))
+    assert.equal(
+      names.some((n) => n.endsWith('bevy_blender')),
+      art && !second,
+    )
+    assert.equal(
+      names.some((n) => n.endsWith('bevy_computer')),
+      computer && !second,
+    )
     assert.equal(
       names.some((n) => n.endsWith('bevy_edit')),
       !second && !live,
     )
-    assert.match(JSON.stringify([body.system, body.messages]), new RegExp(target))
-    assert.ok(!JSON.stringify(body.tools).includes('world.mutate_components'))
+    assert.match(context, new RegExp(target))
+    for (const method of ['world.mutate_components', 'world.spawn_entity', 'world.despawn_entity'])
+      assert.ok(!JSON.stringify(body.tools).includes(method))
     assert.ok(!names.some((n) => /bash|pwsh|shell/i.test(n)))
     if (second) assert.ok(JSON.stringify(body.messages).includes('verified check'))
     if (step > 0 && !second) {
       const result = body.messages.at(-1).content.find((c) => c.type === 'tool_result')
       assert.ok(result && !result.is_error, JSON.stringify(result).slice(0, 400))
       const payload = JSON.parse(result.content[0].text)
+      if (!live && !art && step >= 5) {
+        assert.equal(payload.pendingReview, step < 7)
+        if (step === 5) assert.equal(payload.saved, false)
+        if (step === 6) assert.equal(payload.text, '草稿')
+        assert.equal(await readFile(join(project, '规则.md'), 'utf8'), '旧版')
+      }
+      if (computer && step === 5) {
+        assert.ok(payload.width > 0 && payload.objects[0].center)
+        if (model === 'deepseek-flash')
+          assert.ok(result.content.some((block) => block.type === 'image' && block.source))
+        console.log(
+          'Blender observation',
+          result.content.map((block) => block.type),
+        )
+      }
+      if (art && step === operations.length) {
+        assert.equal(payload.assetPath, 'generated/gem.glb')
+        assert.equal((await readFile(join(project, payload.path))).length, payload.bytes)
+      }
       if (step === 1)
         assert.ok(live ? payload.targets[0].key === target : payload.text.includes('before'))
       if (step === (live ? 3 : 4)) {
@@ -73,8 +175,20 @@ const server = createServer(async (req, res) => {
         } else console.log('Cargo', state, 'BRP', brpPort)
       }
       if (live && step === 4) {
-        assert.ok(payload.total_entities > 0)
-        console.log('3d_scene entities', payload.total_entities)
+        assert.ok(payload.world.total_entities > 0)
+        console.log('3d_scene entities', payload.world.total_entities)
+        await new Promise((r) => setTimeout(r, 1800))
+      }
+      if (live && step === 5) {
+        assert.ok(payload.image.width > 0 && payload.image.headless)
+        const image = result.content.find((block) => block.type === 'image')
+        if (model === 'deepseek-flash') assert.ok(image?.source, 'No screenshot reached the mock model')
+        else assert.equal(image, undefined)
+        console.log('Game frame', payload.image, image?.source.type)
+      }
+      if (live && (step === 6 || step === 7)) {
+        const type = step === 6 ? '::Camera3d' : '::PointLight'
+        assert.ok(payload.items.some((row) => row.matched.some((t) => t.endsWith(type))))
       }
     }
     const action = operations[step]
@@ -157,9 +271,13 @@ async function run(sessionId) {
       toolchain: 'default',
       model,
       edit: !second && !live,
+      documentsOnly: second && !art,
+      art: art && !second,
+      computer: computer && !second,
       control: false,
       apiKey: 'test-key',
-      prompt: second ? 'repeat' : live ? 'inspect 3d_scene' : 'fix the example',
+      prompt: second ? '整理游戏的核心玩法文档。' : live ? 'inspect 3d_scene' : 'fix the example',
+      attachments: live || second ? [] : files,
       sessionId,
     }) + '\n',
   )
@@ -171,11 +289,24 @@ async function run(sessionId) {
   assert.ok(result.sessionId)
   assert.equal(result.text, second ? 'resumed' : 'verified check')
   if (!second) assert.ok(events.some((e) => e.kind === 'tool'))
+  assert.equal(
+    events.some((e) => e.kind === 'result' && e.text.endsWith('assets/generated/gem.glb')),
+    art && !second,
+  )
   return result.sessionId
 }
 try {
   const id = await run()
   if (!live) {
+    const logs = await readdir(home, { recursive: true })
+    const log = logs.find((p) => p.endsWith(join(id, 'session.v4.jsonl')))
+    const user = (await readFile(join(home, log), 'utf8'))
+      .trim()
+      .split('\n')
+      .map(JSON.parse)
+      .find((e) => e.type === 'user/message' && e.data.source.kind === 'user')
+    assert.equal(user.data.content[0].text, 'fix the example')
+    assert.ok(user.data.content[1].text.startsWith('\n\n[Bevy Harness attachment] '))
     assert.match(await readFile(join(project, 'src/main.rs'), 'utf8'), /verified/)
     second = true
     assert.equal(await run(id), id)

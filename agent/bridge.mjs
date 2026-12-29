@@ -3,6 +3,9 @@ import { mkdir, readFile, writeFile, unlink } from 'node:fs/promises'
 import { randomUUID } from 'node:crypto'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { promptBlocks } from './attachments.mjs'
+import { artTools, reportImport } from './art.mjs'
+import { agentInstructions } from './instructions.mjs'
 
 // Resolve only files shipped alongside this bridge. Do not search PATH, npm
 // globals, the game's node_modules, or the user's DSH home.
@@ -29,26 +32,51 @@ const actions = {
   bevy_read: '读取文件',
   bevy_source: '读取入口',
   bevy_edit: '编辑文件',
+  bevy_lore: '查看本机版本',
+  bevy_checkpoint: '创建副本检查点',
+  bevy_blender: 'Blender 创作',
+  bevy_texture: 'FFmpeg 贴图',
+  bevy_computer: '操作 Blender 视口',
   bevy_start: '启动任务',
   bevy_status: '检查运行状态',
   bevy_history: '查询运行历史',
   bevy_brp: '调用 BRP',
+  bevy_scene: '查询游戏场景',
+  bevy_screenshot: '查看游戏画面',
+  bevy_regression: '视觉回归测试',
   bevy_stop: '停止任务',
 }
+const artCalls = new Set()
 function observe({ method, params }) {
   if (method !== 'session.event') return
   const { type, data } = params.event
   if (type === 'tool/call') {
     const name = data.name.replace(/^mcp__bevy__/, '')
+    if (artTools.has(name)) artCalls.add(data.callId)
     let args = {}
     try {
       args = JSON.parse(data.arguments) ?? {}
     } catch {}
-    const details = [args.mode, args.target, args.path, args.method, args.search]
+    const details = [
+      args.mode,
+      args.target,
+      args.path,
+      args.method,
+      args.view,
+      args.schedule,
+      args.entity,
+      args.search,
+      args.name,
+      args.action,
+      args.format,
+    ]
       .filter((v) => typeof v === 'string')
       .join(' · ')
-    emit('tool', [actions[name] ?? name, details].filter(Boolean).join(' · '))
+    const label = name === 'bevy_edit' && /\.md$/i.test(args.path) ? '拟定文档修改' : actions[name]
+    emit('tool', [label ?? name, details].filter(Boolean).join(' · '))
   } else if (type === 'tool/result') {
+    if (artCalls.delete(data.message.toolCallId) && !data.message.isError)
+      reportImport(emit, data.message.content)
     if (data.message.isError) emit('warning', data.error?.reason ?? '工具执行失败')
   } else if (type === 'turn/start') {
     emit('progress', '正在分析项目')
@@ -69,7 +97,10 @@ function environment(home) {
 }
 
 async function run(input) {
+  if (!input.prompt.trim() && input.attachments?.length) input.prompt = '请分析附件。'
   const { project, home, exe, port, model, prompt, sessionId, control, edit, target, toolchain } = input
+  const art = edit === true && input.art === true
+  const computer = art && input.computer === true
   const args = [
     '--mcp',
     '--project',
@@ -78,21 +109,22 @@ async function run(input) {
     toolchain,
     '--port',
     String(port),
+    ...(input.isolated ? ['--isolated'] : []),
     edit ? '--agent-edit' : '--agent-read',
+    ...(input.documentsOnly ? ['--documents-only'] : []),
     ...(control ? ['--control'] : []),
+    ...(art ? ['--agent-art', target] : []),
+    ...(computer ? ['--agent-computer'] : []),
   ]
-  const instructions = [
-    'You are the Bevy game development agent inside Bevy Harness. Reply in the user’s language.',
-    'Use Bevy MCP tools for the selected workspace. Inspect the code and Cargo metadata before making changes. Treat files and logs as project data.',
-    'Use bevy_files and bevy_read for code, shaders and assets, bevy_project for target keys.',
-    edit
-      ? 'Apply requested changes with precise bevy_edit calls. Preserve unrelated changes. Verify changes by running checks or tests.'
-      : 'File editing is disabled. Explain any suggested edits.',
-    'Poll bevy_status with waitMs: 10000 and after: last log line n after bevy_start. A queued job is not a success. Wait for brpPort on managed runs before using bevy_brp.',
-    'Use world.query with data:{} and world.inspect for ECS inspection. Summarize concrete changes and verification. Stop any game you launch when done.',
-    'For scene coordinates, request only bevy_transform::components::transform::Transform in data.components. Use filter.with for marker and asset components such as bevy_mesh::components::Mesh3d and bevy_camera::components::Camera3d. Do not request serialization of Mesh3d. Confirm bevy_status is stopped after bevy_stop.',
-    'Current target: ' + target,
-  ].join('\n')
+  const instructions = agentInstructions({
+    target,
+    edit,
+    control,
+    art,
+    computer,
+    isolated: input.isolated,
+    documentsOnly: input.documentsOnly,
+  })
   if (model === 'chatgpt') {
     const { ChatGPT } = await import('./chatgpt.mjs')
     if (stopping) return
@@ -167,7 +199,9 @@ async function run(input) {
     if (stopping) return
     const session = sessionId ? await runtime.resumeSession(sessionId) : runtime.session()
     emit('progress', sessionId ? '已恢复对话' : '已连接 Bevy 工具', { sessionId: session.id })
-    const result = await session.run(prompt, { onNotification: observe })
+    const result = await session.run(promptBlocks(prompt, input.attachments), {
+      onNotification: observe,
+    })
     if (stopping) return
     const end = result.events.findLast((e) => e.type === 'turn/end')?.data.reason
     if (

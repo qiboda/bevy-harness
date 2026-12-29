@@ -27,34 +27,47 @@ pub(crate) fn resolve(root: &Path, relative: &str) -> Result<PathBuf> {
             "不支持此路径"
         );
         path.push(part);
-        if path.try_exists()? {
-            ensure!(
-                !path.symlink_metadata()?.is_symlink() && path.canonicalize()?.starts_with(&base),
-                "禁止工作区外路径或符号链接"
-            );
+        let meta = match path.symlink_metadata() {
+            Ok(meta) => meta,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(e) => return Err(e.into()),
+        };
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::MetadataExt;
+            ensure!(meta.file_attributes() & 0x400 == 0, "禁止使用重解析点");
         }
+        ensure!(
+            !meta.is_symlink() && path.canonicalize()?.starts_with(&base),
+            "禁止工作区外路径或符号链接"
+        );
     }
     Ok(path)
 }
-fn text_path(path: &Path) -> Result<()> {
+pub(crate) fn markdown(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("md"))
+}
+
+pub(crate) fn text_path(path: &Path) -> Result<()> {
     let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
     ensure!(
-        matches!(
-            ext,
-            "rs" | "toml"
-                | "ron"
-                | "wgsl"
-                | "glsl"
-                | "vert"
-                | "frag"
-                | "md"
-                | "txt"
-                | "json"
-                | "yaml"
-                | "yml"
-                | "csv"
-                | "scn"
-        ),
+        markdown(path)
+            || matches!(
+                ext,
+                "rs" | "toml"
+                    | "ron"
+                    | "wgsl"
+                    | "glsl"
+                    | "vert"
+                    | "frag"
+                    | "txt"
+                    | "json"
+                    | "yaml"
+                    | "yml"
+                    | "csv"
+                    | "scn"
+            ),
         "仅支持项目源码、着色器和文本资源"
     );
     Ok(())
@@ -100,6 +113,10 @@ pub fn list(root: &Path, args: &Value) -> Result<Value> {
 pub fn source(root: &Path, args: &Value) -> Result<Value> {
     let relative = args["path"].as_str().context("path required")?;
     let text = read(&resolve(root, relative)?)?;
+    Ok(lines(relative, &text, args))
+}
+
+pub(crate) fn lines(relative: &str, text: &str, args: &Value) -> Value {
     let start = args["line"].as_u64().unwrap_or(1).max(1) as usize;
     let slice = text
         .split('\n')
@@ -107,20 +124,25 @@ pub fn source(root: &Path, args: &Value) -> Result<Value> {
         .take(300)
         .collect::<Vec<_>>()
         .join("\n");
-    Ok(json!({"path":relative,"line":start,"total":text.split('\n').count(),"text":slice}))
+    json!({"path":relative,"line":start,"total":text.split('\n').count(),"text":slice})
 }
 
-pub fn edit(root: &Path, args: &Value) -> Result<Value> {
-    let relative = args["path"].as_str().context("path required")?;
-    let path = resolve(root, relative)?;
-    text_path(&path)?;
+pub(crate) fn snapshot(path: &Path) -> Result<Option<String>> {
+    if path.try_exists()? {
+        Ok(Some(read(path)?))
+    } else {
+        Ok(None)
+    }
+}
+
+pub(crate) fn replacement(current: Option<&str>, args: &Value) -> Result<String> {
     let before = args["before"].as_str().context("before required")?;
     let after = args["after"].as_str().context("after required")?;
     let new = if before.is_empty() {
-        ensure!(!path.try_exists()?, "新建文件时路径必须不存在");
+        ensure!(current.is_none(), "新建文件时路径必须不存在");
         after.to_owned()
     } else {
-        let current = read(&path)?;
+        let current = current.context("文件不存在，无法替换原文")?;
         ensure!(
             current.matches(before).count() == 1,
             "原文必须恰好出现一次，请重新读取文件"
@@ -128,18 +150,49 @@ pub fn edit(root: &Path, args: &Value) -> Result<Value> {
         current.replacen(before, after, 1)
     };
     ensure!(new.len() <= 1024 * 1024, "文件超过 1 MiB");
+    Ok(new)
+}
+
+pub(crate) fn persist(path: &Path, original: Option<&str>, new: &str) -> Result<()> {
     let parent = path.parent().context("missing parent")?;
+    if original.is_none() {
+        ensure!(!path.try_exists()?, "文件已存在，未覆盖新文件");
+    }
     fs::create_dir_all(parent)?;
     let mut tmp = NamedTempFile::new_in(parent)?;
     tmp.write_all(new.as_bytes())?;
-    if before.is_empty() {
-        tmp.persist_noclobber(&path)?;
-    } else {
+    if let Some(original) = original {
         tmp.as_file()
-            .set_permissions(fs::metadata(&path)?.permissions())?;
-        tmp.persist(&path)?;
+            .set_permissions(fs::metadata(path)?.permissions())?;
+        ensure!(read(path)? == original, "文件已在外部修改，未覆盖当前内容");
+        tmp.persist(path)?;
+    } else {
+        tmp.persist_noclobber(path)?;
     }
-    Ok(json!({"path":relative,"bytes":new.len(),"created":before.is_empty()}))
+    Ok(())
+}
+
+pub fn edit(root: &Path, args: &Value) -> Result<Value> {
+    Ok(edit_tracked(root, args, |_| false)?.0)
+}
+
+// Inspect the exact original used for replacement. Return the written bytes to
+// the caller only after persistence succeeds, without rereading a mutable file.
+pub(crate) fn edit_tracked(
+    root: &Path,
+    args: &Value,
+    track: impl FnOnce(Option<&str>) -> bool,
+) -> Result<(Value, Option<String>)> {
+    let relative = args["path"].as_str().context("path required")?;
+    let path = resolve(root, relative)?;
+    text_path(&path)?;
+    ensure!(!markdown(&path), "Markdown 修改必须先在文档页审阅");
+    let original = snapshot(&path)?;
+    let new = replacement(original.as_deref(), args)?;
+    let retain = track(original.as_deref());
+    persist(&path, original.as_deref(), &new)?;
+    let result = json!({"path":relative,"bytes":new.len(),"created":original.is_none()});
+    Ok((result, retain.then_some(new)))
 }
 
 #[test]

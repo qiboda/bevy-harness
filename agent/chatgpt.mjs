@@ -5,6 +5,8 @@ import { randomUUID } from 'node:crypto'
 import { mkdir, readFile, appendFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
+import { promptBlocks } from './attachments.mjs'
+import { artTools, reportImport } from './art.mjs'
 
 const codex = join(
   import.meta.dirname,
@@ -26,6 +28,7 @@ function rpc(exe, args, onEvent, onExit) {
   })
   let id = 0
   const pending = new Map()
+  const closed = new Promise((resolve) => child.once('close', resolve))
   const send = (message) => child.stdin.write(JSON.stringify({ jsonrpc: '2.0', ...message }) + '\n')
   const fail = () => {
     const err = Error('Agent 子进程已退出，请检查 Codex 运行时和项目权限。')
@@ -81,11 +84,12 @@ function rpc(exe, args, onEvent, onExit) {
       setTimeout(() => {
         if (child.exitCode == null) child.kill()
       }, 1200).unref()
+      return closed
     },
   }
 }
 
-async function conversation({ home, project, prompt, sessionId, target }) {
+async function conversation({ home, project, prompt, sessionId, target, attachments }) {
   const id = sessionId || 'chatgpt-' + randomUUID().replaceAll('-', '')
   if (!/^chatgpt-[0-9a-f]{32}$/u.test(id)) throw Error('ChatGPT 会话 ID 无效')
   const dir = join(home, 'sessions', 'chatgpt', id)
@@ -112,8 +116,13 @@ async function conversation({ home, project, prompt, sessionId, target }) {
       mode: 0o600,
     })
   }
-  const save = (kind, text) => appendFile(file, JSON.stringify({ kind, text, target }) + '\n')
-  await save('user', prompt)
+  const save = (kind, text, attachments) =>
+    appendFile(file, JSON.stringify({ kind, text, target, attachments }) + '\n')
+  await save(
+    'user',
+    prompt,
+    attachments?.map(({ info }) => info),
+  )
   const input = previous.length
     ? 'Earlier conversation (context only):\n' +
       JSON.stringify(previous) +
@@ -132,9 +141,10 @@ export class ChatGPT {
     this.connect = connect
   }
   async close() {
-    this.codex?.close()
-    this.mcp?.close()
+    // A new editing turn must not race the previous tool process's workspace lease.
+    const closed = Promise.all([this.codex?.close(), this.mcp?.close()])
     this.codex = this.mcp = null
+    await closed
   }
 
   async run(input, args, instructions, emit, actions) {
@@ -153,16 +163,34 @@ export class ChatGPT {
       if (method === 'item/tool/call') {
         const { tool, arguments: fields } = params
         if (!allowed.has(tool)) throw Error('工具不可用')
-        const detail = [fields?.path, fields?.target, fields?.mode, fields?.method]
+        const detail = [
+          fields?.path,
+          fields?.target,
+          fields?.mode,
+          fields?.method,
+          fields?.view,
+          fields?.schedule,
+          fields?.entity,
+          fields?.name,
+          fields?.action,
+          fields?.format,
+        ]
           .filter((v) => typeof v === 'string')
           .join(' · ')
-        emit('tool', [actions[tool] || tool, detail].filter(Boolean).join(' · '))
+        const label =
+          tool === 'bevy_edit' && /\.md$/i.test(fields?.path) ? '拟定文档修改' : actions[tool]
+        emit('tool', [label || tool, detail].filter(Boolean).join(' · '))
         await chat.save('tool', tool)
         const result = await this.mcp.request('tools/call', { name: tool, arguments: fields ?? {} })
         if (result.isError) emit('warning', (actions[tool] || tool) + '失败')
+        else if (artTools.has(tool)) reportImport(emit, result.content)
         return {
           success: !result.isError,
-          contentItems: result.content.map(({ text }) => ({ type: 'inputText', text })),
+          contentItems: result.content.map((item) =>
+            item.type === 'image' && item.mimeType === 'image/png'
+              ? { type: 'inputImage', imageUrl: 'data:image/png;base64,' + item.data }
+              : { type: 'inputText', text: item.text ?? '' },
+          ),
         }
       }
       if (method === 'error') {
@@ -215,7 +243,11 @@ export class ChatGPT {
     try {
       await client.request('turn/start', {
         threadId,
-        input: [{ type: 'text', text: chat.input, text_elements: [] }],
+        input: promptBlocks(chat.input, input.attachments).map((block) =>
+          block.type === 'image'
+            ? { type: 'image', url: 'data:' + block.mimeType + ';base64,' + block.data }
+            : { ...block, text_elements: [] },
+        ),
       })
       const text = await completed.promise
       await chat.save('final', text)

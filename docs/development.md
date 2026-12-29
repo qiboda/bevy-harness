@@ -45,17 +45,44 @@ git -C ../bevy log --oneline main..harness
 | 位置 | 责任 |
 | --- | --- |
 | `src/Launcher.tsx`、`src/main.tsx` | 项目首页、会话级状态、目标选择、快捷键、任务和端口轮询 |
-| `src/Sidebar.tsx`、`Run.tsx`、`Source.tsx`、`Console.tsx` | 目标浏览、参数、入口预览、运行输出 |
-| `src/Inspector.tsx`、`Tools.tsx` | BRP 实体查询与修改、历史恢复、外部 MCP 配置 |
+| `src/ContextMenu.tsx`、`src/menu.ts`、`src/context-menu.css` | 右键菜单、键盘导航、选区复制、窗口边界定位。各面板提供针对所点对象的操作 |
+| `src/Sidebar.tsx`、`Run.tsx`、`Console.tsx` | 目标浏览、参数、运行输出和编译诊断定位 |
+| `crates/harness/src/source.rs`、`src/SourceFiles.tsx`、`Source.tsx`、`CodeView.tsx`、`sourceNavigation.ts`、`useSourceBrowser.ts` | 项目文本目录、CodeMirror 只读预览、Rust 声明查询、文件与位置历史 |
+| `crates/harness/src/assets.rs`、`src/AssetPage.tsx`、`AssetPreview.tsx`、`ModelPreview.tsx`、`assets.ts` | 资产目录扫描、受限读取、KTX2 解码、浏览与预览 |
+| `src/EcsPage.tsx`、`BrpConnection.tsx`、`Inspector.tsx`、`EntityTree.tsx`、`hierarchy.ts`、`relationships.ts` | ECS 视图切换、连接入口、实体层级与筛选、关系跳转、组件检查与修改 |
+| `src/SchedulePage.tsx`、`ScheduleCanvas.tsx`、`schedule.ts`、`schedule.worker.ts`、`scheduleLayout.ts` | 系统调度查询、图结构、后台布局、画布与节点详情 |
+| `src/Tools.tsx` | 历史恢复、外部 MCP 配置 |
+| `crates/harness/src/plugins.rs`、`src/plugins.ts`、`usePlugins.ts`、`PluginPage.tsx`、`PluginPanel.tsx` | 项目插件发现、清单校验、按项目启停、面板渲染与运行预设 |
+| `crates/harness/src/plugins/atom.rs`、`crates/harness/src/plugins/atom/`、`crates/harness/templates/atom_plugin.rs`、`src/AtomPanel.tsx`、`src/AtomInstall.tsx` | ATOM 技能、数据表浏览与游戏侧插件接入 |
+| `src/AtomScriptView.tsx`、`AtomCanvas.tsx`、`atom.worker.ts`、`atomScript.ts`、`atomLayout.ts`、`atomGraph.ts` | 技能与 Buff 解析、节点布局、连线、画布交互和文本定位 |
+| `crates/harness/src/foam.rs`、`src/FoamPage.tsx`、`foam.ts`、`foam.worker.ts`、`NoteReferences.tsx` | 只读文档扫描、本机图片、Markdown 预览、双链索引和 Agent 文档引用 |
+| `crates/harness/src/review.rs`、`src/DocumentReview.tsx`、`documentDiff.ts` | 文档建议暂存、版本校验、对比和逐篇接受或拒绝 |
+| `crates/harness/src/perfetto.rs`、`src/Perfetto.tsx` | 按任务校验和压缩 Chrome Trace、导出与嵌入式查看器 |
+| `src/TaskCenter.tsx`、`crates/harness/src/tasks.rs`、`regression.rs` | 运行实例选择、任务所有权、基准管理、回归队列和命令行 |
+| `src/LorePage.tsx`、`src/lore.ts`、`crates/harness/src/lore.rs`、`crates/harness/templates/loreignore` | 游戏本机版本、文件选择、检查点和差异预览 |
+| `src/AgentWorkspaces.tsx`、`crates/harness/src/branches.rs` | 开发副本、编辑锁、各工作区的 Agent 任务和结果 |
+| `src/GameView.tsx`、`src/StepBar.tsx`、`crates/harness/src/visual.rs` | 实时游戏画面、调度单步、PNG 校验、历史和像素比较 |
 | `src/Agent.tsx`、`Conversations.tsx`、`Settings.tsx` | 对话、模型与权限、凭据管理界面 |
 | `src-tauri/src/main.rs` | 系统目录、文件选择、引擎策略、IPC 和进程生命周期 |
 | `crates/harness/src/scaffold.rs`、`crates/harness/templates/` | 游戏清单生成和两种起始场景 |
 | `crates/harness/src/engine.rs` | 下载和校验引擎，计算相对路径，切换引擎位置并在校验失败时还原清单 |
 | `crates/harness/src/project.rs`、`runner.rs` | Cargo 工作区发现、命令预览、进程组管理、日志归档与帧测试 |
 | `crates/harness/src/brp.rs`、`mcp.rs`、`workspace.rs` | 本机协议、stdio 工具和受限文件访问 |
+| `crates/harness/src/mcp/scene.rs`、`mcp/scene/schedule.rs` | Agent 和 MCP 共享的场景查询、Resource 与状态识别、调度依赖和系统集查询 |
 | `src-tauri/src/agent.rs`、`sessions.rs`、`credentials.rs`、`agent/bridge.mjs`、`agent/chatgpt.mjs` | DSH、Codex App Server、会话文件、登录、凭据与事件流 |
+| `agent/instructions.mjs` | 两种 Agent 共享的每轮指令，包括游戏文档默认格式和权限说明 |
 
-新建时，界面只传入父目录、项目名、模板和位置选项 `shared` 或 `project`。后端决定引擎位置，在临时目录生成独立工作区，用 `cargo metadata --no-deps --offline` 检查目标。成功后再调用与打开已有项目相同的入口。启动、停止和日志轮询只针对当前桌面任务。每个 MCP 进程有独立的 Runner。
+新建时，界面传入父目录、项目名、模板、引擎位置选项 `shared` 或 `project` 和 `useLore`。后端决定引擎位置，在临时目录生成独立工作区，用 `cargo metadata --no-deps --offline` 检查目标。移入目标目录后，若启用 Lore，先创建初始检查点。此步失败会保留游戏，用户可从已有项目入口重新打开。桌面和每个工具进程各自持有 `Tasks`，每个实例独占一个 `Runner`。日志和停止按任务编号定位，托管连接同时核对编号和端口。副本由主项目的本地登记记录解析，Agent 取消操作同时核对工作区和轮次。
+
+ECS 的层级与筛选参考同级引擎的 `crates/bevy_inspector/src/remote/source.rs` 和 `entity_tree.rs`。工作台用一次 `world.query` 可选读取 `Name`、`ChildOf` 和 `Children`，按完整实体 ID 关联父级，按 `Children` 排列同级。父级缺失或属于其他组时在组内列为根实体。组件筛选用 `data.has` 标记匹配项，避免 `filter.with` 提前排除祖先。只有选中的实体需要 `world.inspect`。
+
+同级引擎的 `crates/bevy_remote/src/builtin_methods.rs` 支持 `include_entity_kind: true`。每行的 `entity_kind` 由 ECS 的 `IsResource`、`Observer`、`SystemIdMarker` 决定，资源和观察者的 `kind_name` 分别来自资源组件类型和观察者系统名。开启分类并在 `data.has` 指定 `bevy_ecs::entity_disabling::Disabled` 时，查询使用 `Allow<Disabled>` 纳入已禁用实体。省略扩展参数时保持原行为。旧引擎按返回的组件标记分组，不能根据实体名称推断分类。
+
+同级引擎的 `crates/bevy_remote/src/inspection_methods.rs` 在 `include_relationships: true` 时使用 ECS 的 `related_by_id` 和 `relationship_sources_by_id` 返回端点。省略参数时保留原响应。基线 `7f8736482` 没有此扩展，使用它的应用需重新编译含扩展的引擎才能返回未反射的关系。响应缺少 `relationships` 时，工作台通过 `registry.schema` 中的 `componentInfo.relationshipKind` 和已序列化的组件值识别关系，不从调试字符串推断实体。
+
+ECS 只挂载当前视图，**实体** 和 **调度图** 共用所选实例的 BRP 连接。调度图使用 `schedule.list` 和 `schedule.graph`，数据结构对应引擎的 `crates/bevy_dev_tools/src/schedule_data/serde.rs`。系统和系统集分别按类型和索引定位。Bevy 可能在查询时初始化发生变更的调度。Dagre 在 Web Worker 中分别布局各连通分量，Vite 启动时预构建依赖，避免首次打开页面触发重载。
+
+[`bevy_scene`](agent.md#查询和编辑运行中的游戏) 在一次工具调用中固定 `Tasks::connection`，逐次校验托管端口，所有子请求只读。多个 BRP 请求可能跨帧。资源列表按 `entity_kind`、`kind_name` 和 `world.list_resources` 区分现存与已注册类型，必要时用 `registry.component_metadata` 对齐调试名与反射路径。状态查询仅展开当前状态、虚拟时钟和明确指定的资源。碰撞体等对象按已注册组件路径检索，另从原型统计里计算缺少反射的类型数量。写操作沿用 `bevy_brp` 的方法白名单和 `--control`，文档侧栏不能调用这两个工具。
 
 ## 验证
 
@@ -63,10 +90,19 @@ git -C ../bevy log --oneline main..harness
 
 ```powershell
 npm run build
+node --test scripts/assets.test.mjs scripts/hierarchy.test.mjs scripts/relationships.test.mjs scripts/schedule.test.mjs scripts/attachments.test.mjs scripts/foam.test.mjs scripts/document-diff.test.mjs scripts/navigation.test.mjs scripts/menu.test.mjs scripts/plugins.test.mjs scripts/atom.test.mjs scripts/atom-script.test.mjs scripts/atom-graph.test.mjs scripts/lore.test.mjs
 cargo fmt --all --check
-rustfmt --edition 2024 --check crates/harness/templates/game_2d.rs crates/harness/templates/game_3d.rs
+rustfmt --edition 2024 --check crates/harness/templates/game_2d.rs crates/harness/templates/game_3d.rs crates/harness/templates/atom_plugin.rs
 cargo clippy --locked --workspace --all-targets -- -D warnings
 cargo test --locked --workspace
+```
+
+修改引擎的实体检查扩展后，在同级引擎根目录检查相关 crate。
+
+```powershell
+cargo fmt -p bevy_remote --check
+cargo clippy --locked -p bevy_remote -p bevy_transform --features bevy_transform/multi_threaded --all-targets --no-deps -- -D warnings
+cargo test --locked -p bevy_remote -p bevy_transform --features bevy_transform/multi_threaded --lib
 ```
 
 引擎下载集成测试会访问 GitHub，在临时目录用指定分支创建项目独立的 3D 游戏，检查嵌套工作区隔离及 `bevy/bevy_harness` 特性发现，再创建复用检出的 2D 游戏。常规测试会在两款游戏间验证共享、双向切换、原文件保护和失败回滚，无需网络。
@@ -75,12 +111,139 @@ cargo test --locked --workspace
 cargo test --locked -p bevy-harness-core download_and_use_engine -- --ignored
 ```
 
+### 项目文件预览
+
+桌面 `source_files`、`source_file` 和 `source_definitions` 先核对当前项目，再在后台处理相对路径。目录扫描不读取正文，最多检查 60,000 个目录项、列出 12,000 个文件。单文件读取重新校验路径和 1 MiB 上限。语义服务不可用时，`source_definitions` 用 Tree-sitter 查找当前项目的同名 Rust 声明。扫描预算为 64 MiB、约 5 秒、最多 64 个结果。文件预览和 Agent 文件权限彼此独立。
+
+`source_navigate` 通过 `crates/harness/src/analyzer.rs` 按项目复用本机 rust-analyzer，支持定义、声明、类型定义、实现和引用。IPC 使用从 1 开始的行号和 UTF-16 列号，后端读取磁盘源码核对位置，再转为 LSP 的零基坐标。分析与运行共用 `Spec::enabled_features`。默认关闭过程宏和构建脚本。切换项目、调用 `source_stop` 或退出时清理语言服务进程组。
+
+Cargo 离线解析依赖，1.97 起重定向到临时锁文件，旧版传入 `--locked`。外部跳转只接受语言服务返回且属于本机依赖或标准库的 Rust 源文件。`source_file` 只识别当前项目已授权的依赖文件标识，每次重新核对路径。下面的真实语言服务测试需先为对应工具链安装 `rust-analyzer` 和 `rust-src`，并使用 Cargo 1.97 或更新版本。
+
+```powershell
+node --test scripts/source.test.mjs scripts/codePosition.test.mjs scripts/attachments.test.mjs
+cargo test --locked -p bevy-harness-core source::tests
+cargo test --locked -p bevy-harness-core analyzer::
+cargo test --locked -p bevy-harness-core --test analyzer -- --ignored
+```
+
+在桌面端用带多个模块的临时游戏检查 [项目文件预览](usage.md#预览项目文件)。分别测试入口、同名函数、嵌套模块、超大文件和缺失文件。用 **Ctrl+P** 打开 `src/main.rs:5:3`，检查查找、跳行、后退、前进和返回入口。打开 Lore 差异时核对当前路径。最大化控制台，从编译错误位置跳到源码，确认实际运行目标和命令保持不变。切换目标后检查旧文件与历史已经清空。
+
+项目文件的 **Ctrl+L** 从 CodeMirror 提取选区或整个文件。`source_symbol` 使用同一语言服务的 `textDocument/documentSymbol` 查找光标所在声明，返回从 1 开始、终点不含的 UTF-16 范围。前端核对磁盘内容后再截取。Lore 引用从已显示的差异中提取。通过 `src/attachments.ts` 生成文本附件，依赖路径去掉内部标识。只把引用交给主项目恢复完成的对话草稿，发送时剔除界面字段。
+
+在桌面端按 [引用项目代码](agent.md#引用项目代码) 分别添加选区、整个文件、方法、结构体和 Lore 差异。验证预览、移除、重复引用、超限提示、模型和副本间草稿隔离，以及回到源码后光标还原。常规验证使用本地模拟服务，不向真实模型发送源码。
+
+### 游戏版本与 Lore
+
+[安装脚本](../scripts/install-lore.ps1) 从 Epic Games 下载 Windows x64 版 Lore CLI 0.16.0，校验压缩包及安装文件的 SHA-256。后端优先使用 `%LOCALAPPDATA%\BevyHarness\tools\lore-0.16.0\lore.exe`，也会查找 `PATH` 中的 CLI。工作台和引擎继续使用各自的 Git 仓库。
+
+```powershell
+npm run lore:install
+node --test scripts/lore.test.mjs
+cargo test --locked -p bevy-harness-core lore_ -- --ignored
+```
+
+安装后，集成测试使用本机 CLI 和临时项目，无需 Lore 服务器。工作台传入 `--offline --json --non-interactive`，以 `repository create --use-shared-store` 创建仓库。版本页的写操作取得对应工作区的编辑锁。提交前重新扫描当前版本和文件，暂存后再核对文件集合。已启用 Lore 的主项目从当前检查点创建同仓库实例与独立分支，未启用的项目保留文件复制流程。
+
+在 `npm run desktop` 中按[游戏版本说明](usage.md#用-lore-管理游戏版本)验证以下流程。
+
+1. 新建游戏并保留 Lore 默认选项，核对初始检查点的文件清单。再取消勾选创建另一款游戏，确认打开已有项目不会自动初始化，点 **启用本机 Lore** 后才能选择文件创建检查点。
+2. 同时修改两个文件，只勾选一个并保存，核对历史差异与剩余变更。主项目有未保存变更时，从 Agent 页创建独立副本应提示先建立检查点。从版本页选中较早的检查点并恢复到新副本，核对副本中的源码和主项目保留的未提交改动。
+3. 保存剩余变更后创建副本，切换 **版本** 页工作区，在副本保存新检查点，核对主项目的分支、版本和文件保持不变。
+
 ### 桌面回归
 
 1. 在首次启动、已有最近项目和引擎缺失三种状态下检查项目首页。创建共享和独立的 2D 与 3D 项目。在项目菜单来回切换引擎，检查已有目录和无效名称不会覆盖文件。
 2. 在 1360 × 880 和 940 × 640 下检查搜索、收藏、入口源码、最大化、参数和历史筛选。测试 `Ctrl+K` 在运行台与 Agent 之间的焦点切换。
 3. 给示例填入程序参数，切到检查模式确认命令不含参数，再切回运行验证参数仍在。按 `F5`，切换目标后核对输出归属，点击顶部任务名返回，按 `F6` 停止。
-4. 从 ECS 页启动 `server`，确认等待端口时不会跳页。检查实体和 `Transform`，再运行帧测试并从历史恢复配置。
+4. 从 **ECS → 实体** 启动 `server`，确认等待端口时不会跳页。检查实体和 `Transform`，再运行帧测试并从历史恢复配置。
+5. 运行 `animated_transform`，在 **ECS → 实体** 检查各组计数之和与实体总数相同，展开资源、观察者查看完整名称。收起全部分支后搜索 `satellite`，检查三级路径和清空搜索后的折叠状态。按 `bevy_mesh::components::Mesh3d` 查询，确认中间的 `orbit_controller` 仍在路径上且不计入匹配数。开启实时读取，检查选中实体和展开状态能否保持。运行 `entity_disabling`，点击图形后刷新检查 **已禁用**，按空格启用后再刷新。
+6. 搜索 `planet` 后通过 **实体关系** 打开 `orbit_controller`，检查筛选已清空，验证 `ChildOf` 与 `Children` 两个方向。使用含扩展的引擎时，检查 `Window`、`Monitor` 之间的 `OnMonitor` 和 `HasWindows`。
+7. 从 **ECS → 调度图** 启动示例，在 `PostUpdate` 搜索 `propagate_transforms`，依次检查聚焦、执行依赖和集合层级，拖动并缩放画布。切换到 `Update` 并刷新，检查调度选择。在 **实体** 和 **调度图** 之间切换，确认连接端口不变。按 `Ctrl+R` 确认仍在调度图，按 `F6` 停止后确认旧图消失。
+8. 从 **资产** 搜索 `Fox.glb` 并切换动画，查看 `FlightHelmet.gltf` 的外部贴图和 `AnisotropyBarnLamp.gltf` 的 KTX2 贴图。检查缩略图、图片缩放、音频、字体试写、文本和路径复制。在多包工作区切换同名资产，修改或移除文件后刷新，验证不会沿用旧预览。
+9. 在空闲项目打开第二篇文档，按 `Ctrl+R`，核对项目、标签和文档。启动任务并切到另一个目标，刷新后核对浏览目标与任务日志各自的归属，按 `F6` 停止。重新扫描后检查日志仍在。主动返回项目首页再刷新，应保留 **返回工作台** 入口。退出应用再启动时应显示项目首页。
+10. 右击未选中的目标、资产、文档链接和历史记录，核对菜单标题与实际操作对象。启动测试任务，核对 PID 后用右键停止。验证选中文字、日志行、输入框、窗口右下角和 `Shift+F10`。确认按 `Esc` 或点击外部只关闭菜单，文档起草不会自动发送。
+
+在 Agent 页面多选源码和图片，验证拖放、粘贴截图、预览和移除。切到 DeepSeek V4 Pro 时，有图片的草稿应保留并禁止发送。切回 Flash 后可发送。切到 ChatGPT 时，应看不到 DeepSeek 草稿。Windows 使用 WebView2 的 HTML 文件拖放，保留 `dragDropEnabled: false`。
+
+附件只通过 `agent_turn` 传递名称、类型、大小和内容。界面在 `src/attachments.ts` 读取文件，桌面端在 `src-tauri/src/attachments.rs` 复核。修改 `agent/attachments.mjs` 的文本块头时，须同步检查 `sessions.rs` 解析 DSH 记录的逻辑，避免在标题和对话视图中展开附件正文。
+
+### 工作台插件
+
+插件入口和字段见[插件指南](plugins.md)。桌面命令 `list_plugins` 只接收桌面状态，从当前项目读取候选清单。内置、本机和项目清单在 `src/plugins.ts` 使用同一套 Zod 校验。渲染器只展开白名单字段。预设由界面应用到指定目标的 `Spec`，后续沿用 `taskSpec`、`preview` 和 `start`。扩展字段时同步更新校验、文档、样例和测试，保持 CSP 与桌面权限不变。
+
+1. 在双目标临时项目的 `harness-plugins/` 中放入[示例](../examples/plugins/quick-check.json)和一份损坏的 JSON。核对错误文件名，启用示例，按 **Ctrl+R** 后检查是否恢复。
+2. 运行目标 A，右击 B，应用 **发布检查**。确认预览为 B 的 `cargo check` 且含 `--release`，A 继续运行。按 **F6** 停止 A，再按 **F5** 检查 B，并从历史恢复参数。
+3. 更改示例的一个预设但保留版本号，重新扫描，应要求重新启用。换一个项目，从 **安装插件** 导入示例，检查启停、替换和卸载。切回原项目确认两个项目互不影响。
+
+### ATOM 接入验证
+
+技能图对同一份资产文本做静态解析，在 Web Worker 中生成节点和 Dagre 布局。语法参考同级 ATOM 的 `crates/atom_ability_core/src/script/`，游戏专属的类型和参数仍由运行时校验。改动解析器或布局后，用 `graph_dump.ability` 验证分支和并行数据线，用 `ignite.buff` 验证多个出口指向同一节点。在最小窗口与全屏下试验拖动、缩放、点击行号查看文本、切回图和还原布局。
+
+内置面板按来源和 ID 识别，只有内置的 `atom.ability`、`atom.data` 使用固定的 React 组件。脚本和词表复用资产 IPC，`atom_table` 复用同一读取边界。接入前 `atom_status` 只读检查当前目标。确认后 `install_atom` 重新核对工作区、目标、模板、运行状态和文件冲突，获取工作区编辑锁。写入后重新运行离线 Cargo metadata，失败时还原本次写入，保留并发修改。
+
+本地已有可信的同级 `../bevy` 和 `../atom` 时，以下测试在临时游戏里编译导入的库、运行库测试，并在 2D 和 3D 模板中用模拟输入验证加载技能、施加 Buff 和到期复原。测试优先复制同级引擎的 `Cargo.lock` 到临时游戏，缺少的依赖由 Cargo 下载。工作台接入游戏时保留游戏自己的锁文件。
+
+```powershell
+cargo test --locked -p bevy-harness-core atom_runtime_smoke -- --ignored --nocapture
+```
+
+桌面端在新游戏中分别启用两个面板，取消接入后核对工作区不变。再按[接入步骤](plugins.md#接入游戏)确认，检查状态表、技能、Buff 和库目标，启动后按 Q。切换引擎时确认游戏和插件仍共用一个 Bevy 路径。另用自定义入口和同名资产检查保护行为。
+
+### 文档预览与性能采集
+
+游戏文档格式由 `agentInstructions` 统一提供，原始用户消息中无需拼接 Foam 提示。用下文的本地模拟测试检查 ChatGPT 的 `baseInstructions` 与 DeepSeek 的 `personaPrefix`。DSH 恢复对话时可能追加更新后的系统指令，需检查当前轮的规则和可用工具。
+
+用临时项目验证 **文档**。在 `docs/index.md` 引用 `[[角色/游侠#技能|主角]]`，在 `docs/角色/游侠.md` 写入对应标题和工作区内的相对图片。检查文档跳转、反向链接、返回、正文搜索和窄窗口。修改文件后刷新。Markdown 索引在 Worker 中运行，Vite 需要使用不依赖 DOM 的字符实体解码器。
+
+1. 点击 **文档 Agent**，确认文档页仍可操作，当前文档路径只加入主项目草稿。选中正文点 **引用选文**，右击另一篇文档的双链引用对应章节，检查选文预览、去重、移除和草稿保留。在 940 × 640 下用 **Ctrl+K** 搜索并切换文档。
+2. 在侧栏切换模型和对话，检查草稿、附件和引用按对话及服务隔离。展开到 **Agent** 页再返回，确认共用主项目会话，独立副本不接收引用。关闭侧栏应保留草稿，不能自动发送、授予编辑权限或停止任务。
+3. 用本地模拟的 Codex App Server 检查 **生成修改建议** 和只读续聊。侧栏发送时 `documentsOnly` 为 `true`，`control`、`art`、`computer` 均为 `false`。MCP 用 `--documents-only` 限制工具列表和实际调用。验证主项目结束时即使副本仍在运行也会刷新索引，停止只影响当前主项目轮次。
+4. 同一轮连续两次用 `bevy_edit` 修改一篇 Markdown，再新建一篇。`bevy_read` 应能在本轮读回建议，磁盘原文和目录保持不变。检查主项目与副本同名文档分别展示、刷新或重开后继续审阅、接受后刷新正文、拒绝后文件不变。在审阅期间外部改写原文，确认接受失败且保留外部改动。
+
+文件工具将 Markdown 的原文和建议暂存在规范化工作区对应的本机 `document-reviews` 目录。桌面用 `document_reviews` 列出元数据，用 `document_review` 按版本加载对比。`decide_document_review` 只接收工作区标识、路径、版本和决定。接受前取得工作区编辑锁并校验原文，写入内容来自已审阅版本。模型没有接受工具。
+
+性能采集复用 Bevy 的 `trace_chrome` 和 `TRACE_CHROME`，无需改引擎。运行结束后校验事件并将 gzip 内容存为历史同名的 `.trace` 文件。桌面读取和导出时复核工作区、任务 ID 和摘要。只有点击查看器后才载入远程框架。按 [Perfetto 嵌入协议](https://perfetto.dev/docs/visualization/embedding-the-ui) 校验来源、窗口和 `PONG` 后再传递所选跟踪。不要为远程页面添加 Tauri 权限。
+
+```powershell
+cargo build --locked -p bevy-harness
+node scripts/smoke.mjs target/debug/bevy-harness.exe ../bevy --perfetto
+```
+
+此测试需要同级引擎、图形设备和空闲的手动 BRP 端口。首个任务对 `server` 采集 45 帧，检查命令、事件数、字节数与完整标记。下一次运行不开采集，继续验证场景查询和停止。桌面端另用没有个人信息的测试数据核对 **历史 → Perfetto** 的时间线、**导出 JSON** 与恢复运行参数。
+
+### 游戏截图和调试
+
+使用同级引擎的 `bevy_harness_visual` 特性。引擎入口是 `crates/bevy_internal/src/default_plugins/harness.rs`。自动连接时注册 `harness.screenshot`，由渲染器异步读回。离屏运行使用 `BEVY_HARNESS_HEADLESS=1` 让 `bevy_winit` 改用调度循环并让主相机渲染到纹理。定帧任务通过每次运行独立的 `BEVY_HARNESS_CAPTURE_PATH` 和 `BEVY_HARNESS_CAPTURE_FRAME` 传递临时文件和帧号。成功需要退出码、帧号标记和可解码的 RGB8 PNG。历史 JSON 只保存元数据，同名 PNG 随历史清理。
+
+```powershell
+node scripts/visual-smoke.mjs target/debug/bevy-harness.exe ../bevy agent
+node scripts/parallel-smoke.mjs target/debug/bevy-harness.exe agent
+```
+
+`visual-smoke.mjs` 需要图形设备。使用模拟的 Codex App Server 并行运行真实示例，覆盖同一会话多实例、跨会话端口隔离、定帧截图、历史比较、暂停时的实体坐标、单步游标、权限和模型输入中的 PNG。纯 UI 示例 `borders` 验证离屏 UI 相机。窗口模式用下文的 `smoke.mjs` 验证。
+
+`parallel-smoke.mjs` 使用临时 Rust 项目和已知像素的 PNG，不需要图形设备或模型账号。两个模拟 Agent 并行改同一路径、分别编译和回归。验证互相查询或停止任务被拒绝，差异 0% 和 50% 分别对应退出码 0 和 1，缺少基准或并发数越界时返回 2，并核对主项目未改动。
+
+桌面端用最小窗口启动两个离屏实例，切换查看日志、暂停其中一个，按 **F6** 确认另一个仍可取图。检查 **画面** 页的自动刷新、复制、并排和差异视图，从 **历史** 恢复离屏和帧测试参数。建立两个基准，在 **任务** 页全部重跑并核对结果。另用临时项目在 **Agent** 页创建两个副本，检查各自的运行结果和独立连接。
+
+### 美术工具与 Computer Use
+
+`crates/harness/src/art/` 提供两个模型共用的工具。内置 Agent 的 MCP 进程在 `--agent-edit` 基础上用 `--agent-art <目标键>` 开放 `bevy_blender` 和 `bevy_texture`。再加 `--agent-computer` 才能使用草稿和 `bevy_computer`。普通 MCP、只读 Agent 和单独的 `--control` 均不开放美术工具。每轮重新获取工具。通过 `art_status` 检测可执行文件。
+
+Blender 使用随 Rust 程序嵌入的固定 Python 脚本，FFmpeg 使用固定参数和数值尺寸。模型仅提供结构化数据。视口由 Blender 自身的事件队列和区域截图驱动。除重新截图外，每个操作都要携带上次观察返回的 `frame`。不要把任意脚本、可执行路径、键序列或桌面截图加入接口。
+
+以下测试使用临时工作区和真实的本机工具，模型端使用本地模拟服务。需要 Blender，已在 Windows 上用 5.2.2 验证。`--ffmpeg` 需要 PATH 中的 FFmpeg。`--computer` 会短暂打开 Blender 窗口，需要图形桌面。去掉此参数可测试无视口模式，模型脚本对应改为 `--art`。
+
+```powershell
+cargo build --locked -p bevy-harness
+node scripts/art-smoke.mjs target/debug/bevy-harness.exe --ffmpeg --computer
+node scripts/chatgpt-smoke.mjs target/debug/bevy-harness.exe agent --computer
+node scripts/agent-smoke.mjs target/debug/bevy-harness.exe agent --computer
+node scripts/agent-smoke.mjs target/debug/bevy-harness.exe agent --computer --pro
+node scripts/art-smoke.mjs target/debug/bevy-harness.exe --bevy
+```
+
+最后一项需要同级开发引擎、图形环境和 Cargo 依赖。它用返回的加载代码启动临时游戏，等待模型网格和精灵贴图实际加载。可在该测试进程中设置 `CARGO_TARGET_DIR` 复用同级引擎的构建缓存。
 
 ### 本地构建与冒烟测试
 
@@ -90,13 +253,14 @@ cargo test --locked -p bevy-harness-core download_and_use_engine -- --ignored
 npm run pack
 node scripts/chatgpt-smoke.mjs target/release/bevy-harness.exe target/release/agent
 node scripts/agent-smoke.mjs target/release/bevy-harness.exe target/release/agent
+node scripts/agent-smoke.mjs target/release/bevy-harness.exe target/release/agent --pro
 node scripts/agent-smoke.mjs target/release/bevy-harness.exe target/release/agent ../bevy
 node scripts/ports.mjs target/release/bevy-harness.exe ../bevy
 node scripts/smoke.mjs target/release/bevy-harness.exe ../bevy --control
 ```
 
-`chatgpt-smoke.mjs` 在临时项目中使用模拟的 Codex App Server 和真实的 MCP、Cargo，验证未登录和隔离失败时拒绝执行、工具权限、生成示例及历史恢复。不访问模型服务。ChatGPT 运行时使用 `@openai/codex` 的 Windows x64 包 `0.180.0-win32-x64`。升级时同步核对 `thread/start` 的 `isolatedDynamicTools`、动态工具调用、账号类型和事件结构。没有隔离确认时不执行任务。
+`chatgpt-smoke.mjs` 在临时项目中使用模拟的 Codex App Server 和真实的 MCP、Cargo，验证未登录和隔离失败时拒绝执行、工具权限、生成示例及历史恢复。它还检查 `turn/start` 的文本与图片输入，以及续聊不会重发附件正文。不访问模型服务。ChatGPT 运行时使用 `@openai/codex` 的 Windows x64 包 `0.180.0-win32-x64`。升级时同步核对 `thread/start` 的 `isolatedDynamicTools`、动态工具调用、账号类型和事件结构。没有隔离确认时不执行任务。
 
-两个 DeepSeek 测试在回环地址模拟模型的 Messages 流式响应，通过真实 SDK、DSH 和 MCP 执行工具，无需 API Key。第一个验证临时项目的读写、编译、续聊与权限切换。第二个启动本地 Bevy 的 `3d_scene` 并通过 BRP 读取实体统计。端口测试并行启动两个示例。图形测试需要 GPU，最后一步还要求 15702 端口空闲，`--control` 会对本次启动的示例执行 Transform 写入、读回、复原和模拟按键。可用 `HARNESS_TOOLCHAIN` 指定最后一步的测试工具链。
+DeepSeek 测试在回环地址模拟 Files 上传和 Messages 流式响应，通过真实 SDK、DSH 和 MCP 执行工具，无需 API Key。临时项目测试验证混合附件、读写、编译、续聊与权限切换，`--pro` 验证纯文本附件。传入 `../bevy` 后启动本地 Bevy 的 `3d_scene`，通过 `bevy_scene` 读取状态、摄像机和光源。端口测试并行启动两个示例。图形测试需要 GPU，最后一步还要求 15702 端口空闲。`smoke.mjs` 验证 `server` 的 Resource、系统集、场景对象和状态，加 `--control` 后创建临时实体、写入并读回 Transform、复原、删除和验证消失，最后模拟按键。可用 `HARNESS_TOOLCHAIN` 指定最后一步的测试工具链。
 
 移动到其他 Bevy 提交后，如遇协议不兼容，优先对照目标源码的 `crates/bevy_remote/src/lib.rs` 和 `crates/bevy_dev_tools/src/ci_testing`。

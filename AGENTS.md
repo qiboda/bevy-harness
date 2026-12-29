@@ -19,6 +19,7 @@
 
 ## 修改与验证
 
+- Agent 可根据任务需要自行修改本仓库的 `AGENTS.md`，无需事先征得用户同意。
 - Rust 改动执行 `cargo fmt --all --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo test --workspace`。模板还需检查 `crates/harness/templates/` 中的独立文件。涉及引擎下载时运行开发指南中的联网测试。
 - 界面改动执行 `npm run build`。用 `npm run desktop` 验证实际 IPC，覆盖启动、新建或打开、切换目标、运行停止、历史恢复和窄窗口。单独的 Vite 服务无法操作本机工作区。
 - 变更 Agent、MCP 或 BRP 时按[开发指南](docs/development.md)选择对应冒烟测试。常规测试使用本机模拟模型端点或 App Server。只有用户明确要求实测时才用真实模型，范围限定在指定项目与任务。记录未验证的依赖或平台。

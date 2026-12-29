@@ -1,0 +1,105 @@
+.composer .attachButton {
+  font-size: 13px;
+  color: var(--sub);
+  gap: 5px;
+  padding: 4px 8px;
+  background: var(--soft);
+}
+.composer .attachButton:hover:not(:disabled) {
+  background: #33413f;
+  color: var(--mint);
+}
+.composer .attachButton svg {
+  width: 15px;
+  height: 15px;
+}
+.composer:has(.attachButton) .targetPicker {
+  max-width: calc(100% - 235px);
+}
+.agent.dropping .composer {
+  border: 1px dashed var(--mint);
+  background: #1c302b;
+}
+.attachmentList {
+  display: flex;
+  gap: 7px;
+  margin-top: 8px;
+  flex-wrap: wrap;
+}
+.composer .attachmentList {
+  max-height: 111px;
+  overflow-y: auto;
+}
+.attachment,
+.attachment > button:first-child {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 8px;
+  text-align: left;
+}
+.attachment {
+  padding: 5px 9px;
+  background: var(--bg);
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+  font-size: 13px;
+  max-width: 212px;
+}
+.composer .attachment {
+  padding-right: 4px;
+}
+.composer .sourceAttachment {
+  max-width: min(100%, 288px);
+  border-color: #33554d;
+}
+.sourceAttachment small {
+  color: var(--mint);
+}
+.attachment:has(button:hover) {
+  border-color: #4a9d81;
+}
+.attachment small {
+  display: block;
+  line-height: 16px;
+}
+.attachment img {
+  width: 36px;
+  height: 36px;
+  border-radius: 4px;
+  object-fit: contain;
+}
+.attachment svg {
+  color: var(--mint);
+}
+.attachment .icon svg {
+  width: 15px;
+  color: inherit;
+}
+.attachmentList dialog:has(.attachmentPreview) {
+  width: min(80vw, 900px);
+}
+.attachmentList dialog h2 {
+  overflow-wrap: anywhere;
+}
+.attachmentPreview {
+  display: block;
+  max-height: 65vh;
+  max-width: 100%;
+  margin: 16px auto 0;
+  overflow: auto;
+  object-fit: contain;
+}
+.composer .attachmentNotice {
+  display: block;
+  margin-top: 6px;
+  overflow-wrap: anywhere;
+}
+@media (max-height: 740px) {
+  .composer .attachmentList {
+    max-height: 57px;
+  }
+  .composer:not(:has(.noteReferences)) .attachmentList:has(.sourceAttachment) {
+    max-height: 104px;
+  }
+}

@@ -22,6 +22,28 @@ import {
 } from 'lucide-react'
 import { type Target } from './types'
 
+export async function copyText(text: string) {
+  try {
+    await navigator.clipboard.writeText(text)
+    return true
+  } catch {
+    const el = document.createElement('textarea')
+    el.value = text
+    const focus = document.activeElement
+    const parent = document.querySelector('dialog[open]') ?? document.body
+    parent.append(el)
+    try {
+      el.select()
+      return document.execCommand('copy')
+    } catch {
+      return false
+    } finally {
+      el.remove()
+      if (focus instanceof HTMLElement) focus.focus({ preventScroll: true })
+    }
+  }
+}
+
 export function CopyButton({ text, label, title }: { text: string; label?: string; title?: string }) {
   const [done, set] = useState(false)
   return (
@@ -31,17 +53,7 @@ export function CopyButton({ text, label, title }: { text: string; label?: strin
       title={done ? '已复制' : title || label || '复制'}
       disabled={!text}
       onClick={async () => {
-        try {
-          await navigator.clipboard.writeText(text)
-        } catch {
-          const el = document.createElement('textarea')
-          el.value = text
-          document.body.append(el)
-          el.select()
-          const ok = document.execCommand('copy')
-          el.remove()
-          if (!ok) return
-        }
+        if (!(await copyText(text))) return
         set(true)
         setTimeout(() => set(false), 1400)
       }}

@@ -1,0 +1,162 @@
+.lorePage,
+.loreGrid > section {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+}
+.lorePage .heading {
+  gap: 10px;
+  margin: 0;
+}
+.lorePage .heading [role='status'] {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+.loreBlocked {
+  max-height: 12vh;
+  flex: none;
+  padding: 8px 12px;
+  border: 1px solid #f3c27440;
+  background: #f3c2740c;
+  border-radius: 7px;
+  font-size: 13px;
+  user-select: text;
+}
+.lorePage .heading select {
+  max-width: 26%;
+  font-size: 13px;
+  text-overflow: ellipsis;
+}
+.lorePage .heading .secondary {
+  height: 35px;
+  font-size: 13px;
+}
+.loreSetup {
+  width: min(540px, 100%);
+  margin: auto;
+  overflow: auto;
+  padding: clamp(20px, 3vw, 36px);
+}
+.loreSetup h2 {
+  font-size: 18px;
+}
+.loreSetup p {
+  margin: 14px 0;
+  user-select: text;
+}
+.loreSetup .row code {
+  color: var(--mint);
+}
+.loreGrid {
+  min-height: 0;
+  display: grid;
+  grid-template-columns: clamp(280px, 27vw, 405px) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) minmax(115px, 30%);
+  gap: var(--gutter);
+}
+.loreFiles {
+  grid-row: 1 / -1;
+}
+.loreFiles .toolbar {
+  padding-left: 14px;
+  gap: 10px;
+}
+.loreFile {
+  gap: 9px;
+  padding: 0 14px;
+}
+.loreFile:hover,
+.loreHistory button:hover {
+  background: var(--soft);
+}
+.loreFile:has([aria-pressed='true']),
+.loreHistory button[aria-pressed='true'] {
+  background: #71e7b811;
+  box-shadow: inset 3px 0 var(--mint);
+}
+.loreFile button {
+  justify-content: flex-start;
+  text-align: left;
+  padding: 8px 0;
+}
+.loreFile button > span {
+  display: block;
+  font: 13px/1.5 var(--mono);
+}
+.loreFile button small {
+  display: block;
+  font-size: 11px;
+}
+.loreForm {
+  padding: 14px;
+  border-top: 1px solid var(--edge);
+  display: grid;
+  gap: 10px;
+  font-size: 13px;
+}
+.loreForm input {
+  width: 100%;
+}
+.loreGrid .empty {
+  color: var(--muted);
+  font-size: 13px;
+  text-align: center;
+  padding: 15px;
+}
+.loreDiff {
+  background: #14181e;
+  padding: 10px 0;
+}
+.loreDiff pre {
+  white-space: pre;
+  tab-size: 4;
+  width: max-content;
+  min-width: 100%;
+  color: #d5dce6;
+}
+.loreDiff pre span {
+  display: block;
+  padding-inline: 16px;
+}
+.loreDiff .meta {
+  color: #93bdf3;
+  background: #79acff0d;
+}
+.loreDiff .add {
+  color: #9cecc7;
+  background: #48d6961a;
+}
+.loreDiff .remove {
+  color: #ffb5b3;
+  background: #ff67671a;
+}
+.loreHistory .row {
+  padding: 8px 14px;
+  font-size: 13px;
+  width: 100%;
+  border-radius: 0;
+  text-align: left;
+}
+.loreHistory .row + .row {
+  border-top: 1px solid var(--edge);
+}
+.loreHistory code {
+  color: var(--mint);
+  font-size: 12px;
+}
+@media (max-width: 1050px), (max-height: 720px) {
+  .page.lorePage {
+    padding: 14px;
+    gap: 12px;
+  }
+  .lorePage .toolbar {
+    min-height: 39px;
+  }
+  .loreForm {
+    padding: 10px 12px;
+    gap: 7px;
+  }
+}

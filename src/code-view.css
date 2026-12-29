@@ -1,0 +1,135 @@
+.codeView {
+  min-height: 0;
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  color: #d9e0eb;
+  background: #12161b;
+}
+.codeView .cm-editor {
+  height: 100%;
+  font-size: 13px;
+  outline: none;
+}
+.codeView .cm-scroller {
+  font-family: var(--mono);
+  line-height: 1.74;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.codeView .cm-content {
+  cursor: text;
+  user-select: text;
+  padding: 10px 0;
+}
+.codeView .cm-line {
+  padding: 0 16px 0 12px;
+}
+.codeView.showCodeLinks .codeName:hover {
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.codeView .cm-editor .cm-gutters {
+  color: #83909f;
+  background: #12161b;
+  border-right: 1px solid #262d35;
+}
+.codeView .cm-lineNumbers .cm-gutterElement {
+  min-width: 34px;
+  padding: 0 3px 0 10px;
+}
+.codeView .cm-foldGutter span {
+  color: var(--muted);
+  padding: 0 3px;
+}
+.codeView .cm-editor .cm-activeLine,
+.codeView .cm-editor .cm-activeLineGutter {
+  background: #ffffff06;
+}
+.codeView .cm-editor.cm-focused .cm-activeLine,
+.codeView .cm-editor.cm-focused .cm-activeLineGutter {
+  background: #79d7ff0e;
+}
+.codeView .cm-editor.cm-focused .cm-activeLineGutter {
+  color: var(--mint);
+}
+.codeView .cm-editor .cm-matchingBracket,
+.codeView .cm-editor .cm-foldPlaceholder {
+  color: var(--mint);
+  background: #71e7b822;
+  border-color: #71e7b83b;
+}
+.codeView .cm-editor .cm-selectionMatch {
+  background: #70b6ff30;
+}
+.codeView .cm-editor.cm-focused .cm-scroller .cm-selectionLayer .cm-selectionBackground {
+  background: #285a51;
+}
+.codeView .cm-editor .cm-searchMatch {
+  background: #eeb35344;
+  outline: 1px solid #eeb35380;
+}
+.codeView .cm-editor .cm-searchMatch-selected {
+  background: #f9c969;
+}
+.codeView .cm-editor .cm-searchMatch-selected,
+.codeView .cm-editor .cm-searchMatch-selected * {
+  color: var(--bg);
+}
+.codeView .cm-editor .cm-panels {
+  color: var(--sub);
+  background: var(--surface);
+}
+.codeView .cm-panels-top {
+  border-bottom: 1px solid var(--edge);
+}
+.codeView .cm-panels-bottom {
+  border-top: 1px solid var(--edge);
+}
+.codeView .cm-panels .cm-panel {
+  padding: 6px 32px 6px 10px;
+}
+.codeView .cm-panel.cm-search,
+.codeView .cm-dialog form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+}
+.codeView .cm-panel.cm-search :is(input, button, label) {
+  margin: 0;
+}
+.codeView .cm-panels label {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+.codeView .cm-panels .cm-panel label {
+  font-size: 12px;
+}
+.codeView .cm-panels .cm-panel .cm-textfield {
+  flex: 1 1 98px;
+  width: 98px;
+  padding: 3px 7px;
+  font-size: 13px;
+  background: var(--bg);
+  border: 1px solid #394450;
+  border-radius: 5px;
+}
+.codeView .cm-panels .cm-panel .cm-textfield:focus {
+  border-color: var(--mint);
+}
+.codeView .cm-panel .cm-button {
+  background: var(--soft);
+  border: 1px solid #373f49;
+  border-radius: 5px;
+  padding: 3px 7px;
+  font-size: 12px;
+}
+.codeView .cm-panels .cm-panel :is([name='close'], .cm-dialog-close) {
+  width: 23px;
+  top: 5px;
+  font-size: 18px;
+}

@@ -1,8 +1,11 @@
 //! Bevy Harness shared runtime.
+pub mod analyzer;
 pub mod art;
+pub mod assets;
 pub mod branches;
 pub mod brp;
 pub mod engine;
+pub mod foam;
 pub mod lore;
 pub mod mcp;
 pub mod perfetto;
@@ -11,6 +14,7 @@ pub mod regression;
 pub mod review;
 pub mod runner;
 pub mod scaffold;
+pub mod source;
 pub mod tasks;
 pub mod visual;
 mod workspace;

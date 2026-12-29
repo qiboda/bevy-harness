@@ -1,0 +1,387 @@
+.documentWorkspace {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+}
+.foamPage,
+.noteMain,
+.noteList {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+}
+.foamPage {
+  padding: var(--gutter);
+  flex: 1;
+  gap: 14px;
+}
+.foamPage .heading {
+  margin: 0;
+}
+.foamPage .heading h1 {
+  font-size: 22px;
+}
+.foamPage .secondary {
+  height: 33px;
+  font-size: 13px;
+  padding: 0 11px;
+}
+.noteBrowser {
+  display: grid;
+  grid-template-columns: clamp(218px, 21vw, 314px) minmax(0, 1fr);
+  min-height: 0;
+  flex: 1;
+}
+.noteBrowser .empty {
+  padding: 24px;
+  text-align: center;
+}
+.noteList {
+  border-right: 1px solid var(--edge);
+  background: var(--rail);
+  padding: 14px 8px 8px;
+}
+.noteList .search {
+  margin: 0 5px;
+}
+.noteCount {
+  padding: 15px 12px 8px;
+}
+.noteEntry {
+  text-align: left;
+  width: 100%;
+  padding: 10px;
+  margin-bottom: 3px;
+  color: var(--sub);
+}
+.noteEntry b,
+.noteEntry small {
+  display: block;
+}
+.noteEntry b {
+  font-weight: 550;
+}
+.noteEntry small {
+  margin-top: 2px;
+}
+.noteEntry:hover,
+.noteConnections button:hover {
+  background: var(--soft);
+}
+.noteEntry[aria-current] {
+  background: #71e7b813;
+  color: var(--mint);
+  box-shadow: inset 0 0 0 1px #68dcb237;
+}
+.noteMain .toolbar {
+  padding: 0 14px;
+  gap: 8px;
+  min-height: 52px;
+}
+.noteMain .toolbar code {
+  color: var(--sub);
+}
+.noteMain .secondary {
+  height: 29px;
+  font-size: 12px;
+}
+.noteContent {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+.noteText {
+  margin: 0 auto;
+  padding: clamp(22px, 3.2vw, 56px);
+  max-width: 880px;
+  line-height: 1.85;
+  font-size: 15px;
+  color: #d5dce5;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.noteText h1,
+.noteText h2,
+.noteText h3,
+.noteText h4 {
+  color: var(--text);
+  line-height: 1.45;
+  margin: 1.4em 0 0.6em;
+  scroll-margin-top: 20px;
+}
+.noteText h1 {
+  font-size: 26px;
+  border-bottom: 1px solid var(--edge);
+  padding-bottom: 14px;
+}
+.noteText h2 {
+  font-size: 20px;
+}
+.noteText h3 {
+  font-size: 17px;
+}
+.noteText > :first-child {
+  margin-top: 0;
+}
+.noteText p {
+  margin: 0.75em 0;
+}
+.noteText hr {
+  border: 0;
+  border-top: 1px solid var(--edge);
+  margin: 24px 0;
+}
+.noteText pre {
+  font-size: 13px;
+}
+.noteLink {
+  display: inline;
+  text-align: inherit;
+  color: var(--mint);
+  text-decoration: underline;
+  text-decoration-color: #71e7b866;
+  text-underline-offset: 0.22em;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.noteMissing {
+  border-bottom: 1px dashed var(--muted);
+  color: var(--sub);
+}
+.noteImage {
+  display: inline-block;
+  max-width: 100%;
+  vertical-align: middle;
+}
+.noteImage img {
+  display: block;
+  max-width: 100%;
+  max-height: 62vh;
+  border-radius: 6px;
+  object-fit: contain;
+}
+.noteConnections {
+  border-left: 1px solid var(--edge);
+  width: clamp(164px, 16vw, 248px);
+  padding: 18px 12px;
+}
+.noteConnections > div {
+  padding: 0 0 18px;
+}
+.noteConnections h2 {
+  font-size: 13px;
+  padding: 0 6px 7px;
+}
+.noteConnections small {
+  margin-left: 6px;
+}
+.noteConnections button {
+  width: 100%;
+  padding: 6px;
+  text-align: left;
+  color: var(--sub);
+  font-size: 13px;
+}
+.noteConnections svg {
+  width: 13px;
+  color: var(--muted);
+}
+.noteListToggle,
+.noteListShade {
+  display: none;
+}
+.withAgent .noteBrowser {
+  grid-template-columns: clamp(206px, 16vw, 280px) minmax(0, 1fr);
+}
+.withAgent .noteText {
+  padding: clamp(22px, 2.1vw, 42px);
+}
+.withAgent .noteContent {
+  flex-direction: column;
+}
+.withAgent .noteConnections {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  width: auto;
+  max-height: 35%;
+  border: 0;
+  border-top: 1px solid var(--edge);
+  background: var(--rail);
+  padding: 12px;
+}
+.withAgent .noteConnections > div {
+  padding: 0;
+}
+.noteMain .citeNote {
+  color: var(--mint);
+}
+.documentAgent {
+  flex: 0 0 clamp(356px, 31vw, 510px);
+  border-left: 1px solid var(--edge);
+  background: var(--rail);
+}
+.documentAgent .agent {
+  padding: 16px;
+}
+.documentAgent .agent:not([hidden]) {
+  gap: 10px;
+}
+.documentAgent .row {
+  gap: 7px;
+}
+.documentAgentHead h2 {
+  font-size: 16px;
+}
+.documentAgentHead .icon svg {
+  width: 16px;
+}
+.documentAgent .conversationHead {
+  padding-bottom: 12px;
+}
+.documentAgent .conversationHead h2 {
+  font-size: 13px;
+  color: var(--sub);
+}
+.documentAgent .conversationHead select {
+  height: 31px;
+  padding: 0 6px;
+  font-size: 12px;
+  text-overflow: ellipsis;
+}
+.documentAgent .agentIntro h2 {
+  font-size: 18px;
+}
+.documentAgent .agentIntro p {
+  font-size: 13px;
+  line-height: 1.85;
+}
+.documentAgent .agentIntro button {
+  padding: 9px 12px;
+  gap: 6px;
+}
+.documentAgent .agentIntro .row {
+  margin-top: 18px;
+}
+.documentAgent .chatLine {
+  padding: 8px 12px;
+}
+.documentAgent .activity {
+  padding: 0 10px;
+}
+.documentAgent .agent > .red {
+  max-height: 12%;
+  overflow: auto;
+}
+.documentAgent .composer {
+  background: var(--bg);
+  padding: 10px 12px;
+  max-height: 60%;
+  overflow-y: auto;
+}
+.documentAgent .composer .targetPicker {
+  max-width: calc(100% - 120px);
+}
+.documentAgent .composer .permissionRow label {
+  margin: 0;
+}
+.documentAgent .permissionRow button {
+  height: 32px;
+  padding: 0 10px;
+  font-size: 13px;
+}
+.documentAgent .agent > small {
+  line-height: 1.5;
+}
+.noteReferences {
+  margin-top: 8px;
+  max-height: 104px;
+}
+.noteReference {
+  padding: 3px 4px 3px 9px;
+  background: #71e7b810;
+  color: var(--mint);
+  border-radius: 6px;
+  font-size: 12px;
+}
+.noteReference + .noteReference {
+  margin-top: 5px;
+}
+.noteReference svg {
+  width: 15px;
+}
+.noteReference button.grow {
+  white-space: normal;
+  text-align: left;
+}
+.noteReference button.grow:hover {
+  background: #71e7b80d;
+}
+.noteReference small {
+  display: block;
+  color: var(--sub);
+}
+.noteReference .icon {
+  width: 26px;
+  height: 26px;
+}
+@media (max-width: 1160px) {
+  .withAgent .heading {
+    gap: 8px;
+  }
+  .withAgent .heading .chip {
+    display: none;
+  }
+  .withAgent .noteListToggle {
+    display: inline-flex;
+  }
+  .withAgent .noteBrowser {
+    position: relative;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .withAgent .noteList {
+    display: none;
+  }
+  .withAgent .noteList.open {
+    display: flex;
+    position: absolute;
+    z-index: 2;
+    inset: 0 auto 0 0;
+    width: min(290px, 85%);
+    box-shadow: 8px 0 24px #0003;
+  }
+  .withAgent .noteListShade {
+    position: absolute;
+    z-index: 1;
+    inset: 0;
+    display: block;
+    background: #0005;
+  }
+}
+@media (max-height: 740px) {
+  .documentAgent .agent {
+    padding: 10px 12px;
+  }
+  .documentAgent .agent:not([hidden]) {
+    gap: 7px;
+  }
+  .documentAgent .conversationHead {
+    padding-bottom: 8px;
+  }
+  .documentAgent .composer textarea {
+    height: 66px;
+  }
+  .documentAgent .noteReferences {
+    max-height: 72px;
+  }
+}
+@media (max-width: 1100px) {
+  .noteText {
+    padding: 22px;
+    font-size: 14px;
+  }
+  .noteConnections {
+    padding: 14px 8px;
+  }
+}

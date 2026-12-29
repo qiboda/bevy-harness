@@ -1,0 +1,244 @@
+.output .sourceLink {
+  display: inline;
+  text-align: left;
+  white-space: pre-wrap;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  color: #87bdf3;
+  user-select: text;
+}
+.targetBrowser .paneHeading {
+  padding-inline: 12px 8px;
+}
+.targetBrowser .sourceTabs {
+  margin-right: 4px;
+  padding: 2px;
+}
+.targetBrowser .sourceTabs button {
+  flex: 1;
+  padding: 0 4px;
+  font-size: 13px;
+  height: 29px;
+}
+.targetBrowser .sourceTabs .on {
+  color: var(--mint);
+}
+.fileTreeHeading {
+  gap: 2px;
+  margin: 12px 12px 5px 18px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.fileTreeHeading .icon {
+  width: 26px;
+  height: 26px;
+}
+.fileTreeHeading svg,
+.fileRow svg {
+  width: 15px;
+  height: 15px;
+}
+.fileTree {
+  padding: 0 9px 14px;
+}
+.fileRow {
+  display: flex;
+  width: 100%;
+  min-height: 32px;
+  justify-content: flex-start;
+  text-align: left;
+  gap: 8px;
+  padding: 5px 8px;
+  font-size: 13px;
+  color: #cdd6df;
+  border-radius: 5px;
+}
+.fileRow:hover,
+.filePath:hover,
+.definitionList button:hover {
+  background: #ffffff0d;
+}
+.fileRow[aria-current] {
+  color: var(--mint);
+  background: #6be6b516;
+}
+.fileRow svg {
+  color: #94a5bf;
+}
+.fileRow .rustFile,
+.filePath > svg {
+  color: #e7a67b;
+}
+.fileRow .configFile {
+  color: #a2c8ed;
+}
+.fileRow .dataFile {
+  color: #b8a4df;
+}
+.fileRow.directory {
+  gap: 6px;
+  color: var(--text);
+}
+.fileRow.directory svg:first-child {
+  width: 13px;
+}
+.fileRow.directory svg:nth-child(2) {
+  color: #dcb674;
+}
+.fileRow small {
+  display: block;
+  font-size: 11px;
+}
+.fileRow .fileEntry {
+  flex: none;
+  color: #a7d4c8;
+  font-size: 11px;
+}
+.fileNotice {
+  font-size: 13px;
+  padding: 8px 13px;
+  user-select: text;
+}
+.sourcePane {
+  container-type: inline-size;
+}
+.sourceBody {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+}
+.sourcePane .fileBar {
+  gap: 1px;
+  padding-inline: 8px;
+}
+.sourcePane .fileBar .sourceNavMenu {
+  width: 20px;
+}
+.fileBar .sourceQuote:not(:disabled) {
+  color: var(--mint);
+}
+.filePath {
+  justify-content: flex-start;
+  gap: 0;
+  padding: 5px 6px;
+  margin-inline: 3px;
+}
+.filePath > svg {
+  margin-right: 7px;
+  width: 16px;
+}
+.filePath code:first-of-type {
+  color: var(--muted);
+}
+.filePath code:last-child {
+  flex-shrink: 0;
+  max-width: calc(100% - 23px);
+  color: #e1e9f1;
+}
+.sourcePane.browsing .targetText {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 9px 16px;
+  max-width: 100%;
+}
+.browsing .targetTitle {
+  min-width: 0;
+  margin: 0;
+}
+.browsing .targetTitle h1 {
+  font-size: 17px;
+  letter-spacing: 0;
+}
+.browsing .targetText p,
+.browsing .scene {
+  display: none;
+}
+.sourceNotice {
+  position: absolute;
+  bottom: 8px;
+  right: 10px;
+  max-width: calc(100% - 20px);
+  border-radius: 7px;
+  border: 1px solid #475365;
+  background: var(--soft);
+  color: var(--text);
+  font-size: 13px;
+  box-shadow: 0 4px 20px #0005;
+  padding: 4px 4px 4px 12px;
+  overflow-wrap: anywhere;
+  z-index: 4;
+}
+.sourceWait {
+  display: block;
+  margin-top: 3px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.definitionList {
+  margin-top: 16px;
+  max-height: 56vh;
+}
+.definitionList button {
+  padding: 10px;
+  width: 100%;
+  text-align: left;
+  gap: 13px;
+}
+.definitionList button > code:first-child {
+  min-width: 46px;
+  color: var(--mint);
+}
+dialog:has(.definitionList) {
+  width: min(710px, 88vw);
+}
+.definitionList .grow code {
+  display: block;
+}
+.definitionList .grow code:nth-child(2) {
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 12px;
+}
+dialog:has(.sourceDiff) {
+  width: min(980px, 88vw);
+}
+.sourceDiff .panel {
+  margin-top: 15px;
+  display: flex;
+  flex-direction: column;
+  max-height: 68vh;
+}
+.sourceDiff .loreDiff pre {
+  margin: 0;
+  border: 0;
+  padding: 0;
+  max-height: none;
+  overflow: visible;
+  background: none;
+}
+@media (max-width: 1130px) {
+  .targetBrowser .paneHeading {
+    padding-inline: 9px 6px;
+    gap: 1px;
+  }
+  .targetBrowser .paneHeading .icon {
+    width: 26px;
+  }
+}
+@container (max-width: 500px) {
+  .fileBar .icon {
+    width: 26px;
+  }
+  .fileBar .sourceDefinition:not([aria-busy='true']) {
+    display: none;
+  }
+  .filePath {
+    margin-inline: 0;
+    padding-inline: 3px;
+  }
+  .browsing .crumb {
+    display: none;
+  }
+}

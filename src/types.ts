@@ -12,8 +12,57 @@ export type Target = {
   required: string[]
   ci: string | null
   harness: string | null
+  visual: string | null
+  trace: string | null
 }
 export type Chain = 'default' | 'stable' | 'nightly'
+export type SourceCatalog = { paths: string[]; truncated: boolean }
+export type SourceDefinition = {
+  path: string
+  line: number
+  column: number
+  kind: string
+  snippet?: string
+}
+export type SourceDefinitions = { matches: SourceDefinition[]; truncated: boolean }
+export type SemanticNavigation = {
+  matches: { path: string; line: number; column: number; snippet: string }[]
+  truncated: boolean
+  partial: boolean
+}
+export type FolderTool = 'vscode' | 'explorer'
+export type ArtStatus = { blender: boolean; ffmpeg: boolean }
+export type ArtPermission = 'off' | 'assets' | 'computer'
+export type AgentAttachmentInfo = {
+  name: string
+  mimeType: 'text/plain' | 'image/png' | 'image/jpeg' | 'image/webp' | 'image/gif'
+  bytes: number
+}
+export type AgentAttachment = { info: AgentAttachmentInfo; data: string }
+export type DocumentReview = {
+  id: string
+  path: string
+  lane: string | null
+  created: boolean
+  busy: boolean
+}
+export type ReviewPreview = { before: string | null; after: string; conflict: boolean }
+export type PluginCatalog = { files: { name: string; text: string }[]; errors: string[] }
+export type AtomStatus = {
+  state: 'available' | 'installed' | 'unavailable'
+  automatic: boolean
+  message: string
+  source: string | null
+}
+export type AssetEntry = { path: string; bytes: number; mime: string; limit: number }
+export type AssetCatalog = {
+  target: string | null
+  directory: string
+  entries: AssetEntry[]
+  truncated: boolean
+}
+export const readAsset = (target: string | null, path: string) =>
+  invoke<ArrayBuffer>('read_asset', { target, path })
 export type Project = {
   root: string
   name: string
@@ -28,10 +77,12 @@ export type Project = {
 export type EngineMode = 'shared' | 'project'
 export type EngineStatus = { path: string; development: boolean; ready: boolean }
 export type Environment = {
+  active?: { project: Project; tasks: Summary[]; agentBusy: boolean } | null
   exe: string
   engine: EngineStatus
   projectEngine: string
   defaultParent: string | null
+  loreAvailable: boolean
   tools: { name: string; description: string; inputSchema: object }[]
   controls: string[]
 }
@@ -47,6 +98,36 @@ export type Spec = {
   frames: number
   symbols: boolean
   autoBrp?: boolean | null
+  headless?: boolean
+  capture?: boolean
+  perfetto?: boolean
+  baselineId?: string | null
+}
+export type FrameInfo = {
+  width: number
+  height: number
+  frame: number
+  headless: boolean
+  solid: boolean
+}
+export type Picture = FrameInfo & {
+  data: string
+  comparison: { changedPixels: number; totalPixels: number; changedPercent: number } | null
+}
+export type Baseline = {
+  id: string
+  name: string
+  spec: Spec
+  frame: FrameInfo
+  maxChangedPercent: number
+  created: number
+}
+export type Verdict = {
+  name: string
+  passed: boolean
+  maxChangedPercent: number
+  reason: string | null
+  comparison: Picture['comparison']
 }
 export type Summary = {
   id: string
@@ -56,6 +137,9 @@ export type Summary = {
   pid: number
   managedBrp: boolean
   brpPort: number | null
+  screenshot: FrameInfo | null
+  trace: { bytes: number; events: number; partial: boolean } | null
+  regression: Verdict | null
   command: string
   state: keyof typeof states
   code: number | null
@@ -67,6 +151,7 @@ export type Info = { app_name: string; bevy_version: string; sub_app: string }
 export const states = {
   success: '成功',
   failed: '失败',
+  regression: '回归未通过',
   timeout: '已超时',
   stopped: '已停止',
   running: '运行中',

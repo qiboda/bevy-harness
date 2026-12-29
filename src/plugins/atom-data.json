@@ -1,0 +1,8 @@
+{
+  "apiVersion": 1,
+  "id": "atom.data",
+  "name": "ATOM 数据表",
+  "version": "1.0.0",
+  "description": "浏览 JSON、RON、TOML 数据表，按字段查找记录，给游戏接入 atom_data 和 atom_ability。",
+  "panel": [{ "type": "targets", "filter": "atom_data/", "limit": 12 }]
+}

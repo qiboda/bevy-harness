@@ -1,0 +1,11 @@
+{
+  "apiVersion": 1,
+  "id": "atom.ability",
+  "name": "ATOM 技能",
+  "version": "1.0.0",
+  "description": "查看技能、Buff 脚本与节点词表，给游戏接入 atom_ability 和 atom_data。",
+  "panel": [
+    { "type": "targets", "filter": "atom_ability/", "limit": 12 },
+    { "type": "targets", "filter": "atom_ability_core/", "limit": 5 }
+  ]
+}

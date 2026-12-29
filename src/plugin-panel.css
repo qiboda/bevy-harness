@@ -1,0 +1,69 @@
+.pluginPanel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.pluginPanel p,
+.pluginPanel dl,
+.pluginPanel .pluginRecord {
+  margin: 0;
+  user-select: text;
+}
+.pluginPanel p {
+  line-height: 1.7;
+  white-space: pre-wrap;
+}
+.pluginPanel dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(128px, 100%), 1fr));
+  gap: 8px;
+}
+.pluginPanel dl > div {
+  padding: 12px 14px;
+  background: #101419;
+  border-radius: 7px;
+}
+.pluginPanel dt,
+.pluginRecord time {
+  font-size: 12px;
+  color: var(--muted);
+}
+.pluginPanel dd {
+  margin: 4px 0 0;
+  font: 600 17px/1.4 var(--mono);
+}
+.pluginPanel h2 {
+  margin-bottom: 8px;
+  font-size: 14px;
+}
+.pluginPanel h2 svg,
+.pluginPanel button[aria-current='true'] {
+  color: var(--mint);
+}
+.pluginPanel button,
+.pluginRecord {
+  width: 100%;
+  min-height: 34px;
+  color: var(--sub);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.pluginPanel button {
+  padding: 0 8px;
+  text-align: left;
+}
+.pluginPanel button:hover {
+  background: var(--soft);
+}
+.pluginPanel button small {
+  max-width: 38%;
+}
+.pluginRecord + .pluginRecord {
+  border-top: 1px solid var(--edge);
+}
+.pluginRecord code {
+  min-width: 7ch;
+  text-align: right;
+}

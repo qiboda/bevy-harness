@@ -1,0 +1,142 @@
+.atomPanel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 9px;
+  font-size: 13px;
+  margin-bottom: 18px;
+}
+.atomPanel h2 {
+  font-size: 14px;
+}
+.atomAbilities {
+  margin-top: 14px;
+}
+.atomPanel h2 svg,
+.atomGrid td:nth-child(2) {
+  color: var(--mint);
+}
+.atomControls {
+  flex-wrap: wrap;
+}
+.atomControls .search,
+.atomControls select {
+  flex: 1 1 160px;
+  height: 34px;
+}
+.atomControls select {
+  padding: 4px 8px;
+  text-overflow: ellipsis;
+}
+.atomControls > :last-child {
+  flex-grow: 2;
+}
+.atomAbilities .atomControls .icon {
+  flex: none;
+}
+.atomAbilities .atomControls select {
+  flex-grow: 2;
+}
+.atomPath {
+  gap: 8px;
+}
+.atomPath code {
+  font-size: 12px;
+  color: var(--sub);
+}
+.atomPath .segment button {
+  height: 26px;
+  padding: 0 10px;
+}
+.atomSource .sourceView,
+.atomGrid {
+  max-height: clamp(210px, 40vh, 480px);
+}
+.atomGrid {
+  border: 1px solid var(--edge);
+  border-radius: 7px;
+  background: #12161b;
+  user-select: text;
+}
+.atomGrid table {
+  font: 13px/1.55 var(--mono);
+  width: 100%;
+  border-spacing: 0;
+  white-space: nowrap;
+  text-align: left;
+}
+.atomGrid th,
+.atomGrid td {
+  padding: 6px 11px;
+  border-bottom: 1px solid var(--edge);
+  color: var(--sub);
+  max-width: 34ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.atomGrid th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--soft);
+  font-weight: 500;
+  color: var(--text);
+}
+.atomGrid th:first-child {
+  left: 0;
+  text-align: right;
+  color: var(--muted);
+}
+.atomGrid thead th:first-child {
+  z-index: 2;
+}
+.atomGrid tbody th {
+  top: auto;
+  z-index: 0;
+  background: var(--surface);
+}
+.atomGrid tbody tr:hover {
+  background: #71e7b80a;
+}
+.atomInstall {
+  margin-bottom: 14px;
+  padding: 10px 12px;
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+  background: var(--rail);
+  font-size: 13px;
+}
+.atomInstall > .row .primary {
+  height: 32px;
+  padding: 0 10px;
+}
+.atomInstall > p {
+  margin-top: 6px;
+}
+.atomInstall p,
+.atomChanges {
+  user-select: text;
+}
+.atomLocations {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 6px 12px;
+  padding: 10px 12px;
+  background: var(--bg);
+  border-radius: 7px;
+}
+.atomLocations dt {
+  color: var(--muted);
+}
+.atomLocations dd {
+  margin: 0;
+}
+.atomChanges {
+  padding-left: 20px;
+  color: var(--sub);
+}
+.atomChanges li + li {
+  margin-top: 6px;
+}
+.atomChanges code {
+  color: var(--text);
+}

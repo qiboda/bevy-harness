@@ -7,7 +7,7 @@ use std::{
     io::Write,
     path::{Path, PathBuf},
 };
-use toml_edit::{DocumentMut, Item};
+use toml_edit::{DocumentMut, Formatted, Item, Value};
 
 pub const PROJECT_ENGINE: &str = ".bevy-harness/bevy";
 
@@ -256,36 +256,78 @@ impl Game {
             .get("package")
             .and_then(|p| p.get("name"))
             .and_then(Item::as_str);
-        let dep = doc.get("dependencies").and_then(|deps| deps.get("bevy"));
         ensure!(
             package.is_some()
                 && self
                     .name
                     .as_deref()
                     .is_none_or(|name| package == Some(name))
-                && package != Some("bevy")
-                && dep
-                    .and_then(|d| d.get("path"))
-                    .and_then(Item::as_str)
-                    .is_some()
-                && dep
-                    .and_then(|d| d.get("package"))
-                    .is_none_or(|p| p.as_str() == Some("bevy")),
-            "仅支持在工作区根包的 [dependencies] 中直接设置 bevy.path 的游戏。未修改 Cargo.toml。"
+                && package != Some("bevy"),
+            "仅支持切换工作区根包的引擎。未修改 Cargo.toml。"
         );
-        if self.name.is_none() {
-            let path = doc["dependencies"]["bevy"]["path"].as_str().unwrap();
-            ensure!(
-                self.root.is_absolute() && !self.root.join(path).join("Cargo.toml").try_exists()?,
-                "当前路径已可用，请重新打开项目"
-            );
-        }
         Ok((original, doc))
     }
 
+    fn bevy_path<'a>(&self, doc: &'a mut DocumentMut) -> Result<&'a mut Formatted<String>> {
+        const UNSUPPORTED: &str = "仅支持根包的 bevy.path 或 ATOM 游戏共用的 workspace.dependencies.bevy.path。未修改 Cargo.toml。";
+        let deps = doc.get("dependencies").context(UNSUPPORTED)?;
+        let bevy = deps.get("bevy").context(UNSUPPORTED)?;
+        // Only the generated ATOM layout opts in to changing a shared workspace dependency.
+        let source = if let Some(inherit) = bevy.get("workspace") {
+            ensure!(
+                inherit.as_bool() == Some(true)
+                    && ["path", "git", "version", "package", "registry"]
+                        .iter()
+                        .all(|key| bevy.get(*key).is_none()),
+                UNSUPPORTED
+            );
+            for (name, path) in [
+                ("atom_ability", "plugins/atom/atom_ability"),
+                ("atom_data", "plugins/atom/atom_data"),
+            ] {
+                let plugin = deps.get(name).context(UNSUPPORTED)?;
+                ensure!(
+                    plugin.get("path").and_then(Item::as_str) == Some(path)
+                        && plugin
+                            .get("package")
+                            .is_none_or(|p| p.as_str() == Some(name)),
+                    UNSUPPORTED
+                );
+            }
+            doc.get_mut("workspace").context(UNSUPPORTED)?
+        } else {
+            doc.as_item_mut()
+        };
+        let dep = source
+            .get_mut("dependencies")
+            .and_then(|d| d.get_mut("bevy"))
+            .context(UNSUPPORTED)?;
+        ensure!(
+            dep.get("package")
+                .is_none_or(|p| p.as_str() == Some("bevy"))
+                && dep.get("workspace").is_none(),
+            UNSUPPORTED
+        );
+        let Some(Value::String(path)) = dep.get_mut("path").and_then(Item::as_value_mut) else {
+            anyhow::bail!(UNSUPPORTED);
+        };
+        if self.name.is_none() {
+            ensure!(
+                self.root.is_absolute()
+                    && !self
+                        .root
+                        .join(path.value())
+                        .join("Cargo.toml")
+                        .try_exists()?,
+                "当前路径已可用，请重新打开项目"
+            );
+        }
+        Ok(path)
+    }
+
     pub fn options(&self, shared: &Engine) -> Result<EngineOptions> {
-        let (_, doc) = self.read_manifest()?;
-        let path = doc["dependencies"]["bevy"]["path"].as_str().unwrap();
+        let (_, mut doc) = self.read_manifest()?;
+        let path = self.bevy_path(&mut doc)?.value().as_str();
         let private = Engine::project(&self.root);
         let matches = |target: &Path| {
             let current = self.root.join(path);
@@ -341,9 +383,8 @@ impl EngineSwitch {
                 exclude.push(".bevy-harness");
             }
         }
-        let path = shared.for_game(&game.root, mode)?;
-        let old = doc["dependencies"]["bevy"]["path"].as_value_mut().unwrap();
-        let mut new = toml_edit::Value::from(path);
+        let old = game.bevy_path(&mut doc)?;
+        let mut new = Formatted::new(shared.for_game(&game.root, mode)?);
         *new.decor_mut() = old.decor().clone();
         *old = new;
         let mut after = doc.to_string();
@@ -461,6 +502,84 @@ mod tests {
             assert_eq!(fs::read_to_string(&second_file)?, untouched);
         }
         assert!(fs::read_to_string(path)?.contains(r#"path = ".bevy-harness/bevy""#));
+        Ok(())
+    }
+
+    #[test]
+    fn atom_game_repairs_and_switches_only_the_inherited_bevy_path() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let shared = Engine::shared(root.path());
+        checkout(&shared.path)?;
+        let game = root.path().join("pulse");
+        fs::create_dir_all(game.join("src"))?;
+        fs::write(game.join("src/main.rs"), "fn main() {}")?;
+        for name in ["atom_ability", "atom_data"] {
+            let plugin = game.join("plugins/atom").join(name);
+            fs::create_dir_all(plugin.join("src"))?;
+            fs::write(plugin.join("src/lib.rs"), "")?;
+            fs::write(
+                plugin.join("Cargo.toml"),
+                format!(
+                    "[package]\nname='{name}'\nversion='0.1.0'\nedition='2024'\n[dependencies]\nbevy.workspace=true\n"
+                ),
+            )?;
+        }
+        let file = game.join("Cargo.toml");
+        let original = r#"[package]
+name = "pulse"
+version = "0.1.0"
+edition = "2024"
+
+[workspace]
+exclude = ["tools"] # keep this
+
+[workspace.dependencies]
+bevy = { features = [], path = "../missing/bevy" } # shared by the game and plugins
+
+[dependencies]
+bevy = { workspace = true } # keep inheritance
+atom_ability = { path = "plugins/atom/atom_ability" }
+atom_data = { path = "plugins/atom/atom_data" }
+"#
+        .replace('\n', "\r\n");
+        let moved = Game::missing(game.clone(), None);
+        // An unrelated workspace with its own shared dependency must remain untouched.
+        for other in [
+            original.replace("plugins/atom/atom_ability", "other/atom_ability"),
+            original.replace("plugins/atom/atom_data", "other/atom_data"),
+            original.replace("workspace = true", "version = '1'"),
+            original.replace("features = []", "package = 'other'"),
+        ] {
+            fs::write(&file, &other)?;
+            assert!(moved.options(&shared).is_err());
+            assert!(EngineSwitch::prepare(&moved, &shared, EngineMode::Shared).is_err());
+            assert_eq!(fs::read_to_string(&file)?, other);
+        }
+        fs::write(&file, &original)?;
+        assert_eq!(moved.options(&shared)?.current_path, "../missing/bevy");
+        assert_eq!(fs::read_to_string(&file)?, original);
+        let project = EngineSwitch::prepare(&moved, &shared, EngineMode::Shared)?.apply()?;
+        let repaired = original.replace("../missing/bevy", "../engines/harness/bevy");
+        assert_eq!(fs::read_to_string(&file)?, repaired);
+        assert!(moved.options(&shared).is_err());
+        let loaded = Game::from(&project);
+        assert_eq!(loaded.options(&shared)?.current, Some(EngineMode::Shared));
+        checkout(&Engine::project(&game).path)?;
+        for mode in [EngineMode::Project, EngineMode::Shared] {
+            let switched = EngineSwitch::prepare(&loaded, &shared, mode)?.apply()?;
+            assert_eq!(Game::from(&switched).options(&shared)?.current, Some(mode));
+            assert_eq!(switched.targets.len(), 3);
+            assert!(switched.targets.iter().all(|t| t.harness.is_some()));
+            let path = if mode == EngineMode::Project {
+                PROJECT_ENGINE
+            } else {
+                "../engines/harness/bevy"
+            };
+            let expected = original
+                .replace("../missing/bevy", path)
+                .replace(r#"["tools"]"#, r#"["tools", ".bevy-harness"]"#);
+            assert_eq!(fs::read_to_string(&file)?, expected);
+        }
         Ok(())
     }
 

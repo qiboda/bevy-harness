@@ -1,0 +1,19 @@
+{
+  "apiVersion": 1,
+  "id": "harness.overview",
+  "name": "运行概览",
+  "version": "1.0.0",
+  "description": "查看所选目标的运行次数、成功率和最近耗时，在项目的运行目标之间快速跳转。",
+  "panel": [
+    {
+      "type": "metrics",
+      "items": [
+        { "label": "已归档任务", "value": "{{history.count}}" },
+        { "label": "成功率", "value": "{{history.successRate}}" },
+        { "label": "上次耗时", "value": "{{history.lastDuration}}" }
+      ]
+    },
+    { "type": "history", "limit": 4 },
+    { "type": "targets", "limit": 6 }
+  ]
+}

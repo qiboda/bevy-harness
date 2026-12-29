@@ -1,0 +1,154 @@
+.pluginPage {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.pluginPage .heading {
+  margin: 0;
+  gap: 10px;
+}
+.pluginLayout {
+  display: grid;
+  grid-template-columns: clamp(244px, 24vw, 335px) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  gap: var(--gutter);
+  flex: 1;
+  min-height: 0;
+}
+.pluginCatalog {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+}
+.pluginCatalog .search {
+  flex: none;
+}
+.pluginCatalog p,
+.pluginCatalog code,
+.pluginErrors {
+  font-size: 13px;
+}
+.pluginCatalog > p {
+  padding-top: 12px;
+  border-top: 1px solid var(--edge);
+}
+.pluginCatalog code {
+  color: var(--mint);
+  user-select: text;
+}
+.pluginItem {
+  width: 100%;
+  text-align: left;
+  padding: 12px 10px;
+  margin-bottom: 4px;
+  gap: 12px;
+  border: 1px solid transparent;
+}
+.pluginItem > svg {
+  color: var(--sub);
+  width: 21px;
+  height: 21px;
+}
+.pluginItem b,
+.pluginPresets small {
+  display: block;
+}
+.pluginItem:hover {
+  background: var(--soft);
+}
+.pluginItem[aria-pressed='true'] {
+  background: #71e7b810;
+  border-color: #71e7b838;
+}
+.pluginItem[aria-pressed='true'] svg,
+.pluginPresets svg {
+  color: var(--mint);
+}
+.pluginPage .pluginDetail {
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  padding: clamp(16px, 2vw, 28px);
+}
+.pluginDetail > .row:first-child h2 {
+  font-size: 20px;
+  margin-bottom: 2px;
+}
+.pluginDetail > p {
+  margin: 12px 0;
+  font-size: 13px;
+}
+.pluginDetail > details {
+  margin-top: 20px;
+  border-top: 1px solid var(--edge);
+}
+.pluginHint {
+  display: grid;
+  justify-items: center;
+  gap: 7px;
+  padding: clamp(24px, 6vh, 66px) 10px;
+  color: var(--muted);
+  font-size: 13px;
+  text-align: center;
+}
+.pluginHint b {
+  color: var(--sub);
+  font-size: 14px;
+}
+.pluginHint svg {
+  width: 32px;
+  height: 32px;
+  margin-bottom: 6px;
+}
+.pluginTarget {
+  border-top: 1px solid var(--edge);
+  margin-top: 18px;
+  padding: 16px 0;
+  color: var(--mint);
+}
+.pluginTarget small {
+  flex: none;
+}
+.pluginPresets {
+  overflow-wrap: anywhere;
+  font-size: 13px;
+  margin-bottom: 18px;
+}
+.pluginPresets h2 {
+  font-size: 14px;
+  margin-bottom: 8px;
+}
+.pluginPresets > div {
+  padding-block: 10px;
+}
+.pluginPresets > div + div {
+  border-top: 1px solid var(--edge);
+}
+.pluginPresets button {
+  font-size: 13px;
+  height: 32px;
+  padding-inline: 10px;
+}
+.pluginEditor {
+  display: block;
+  width: 100%;
+  height: 32vh;
+  margin: 14px 0;
+  line-height: 1.5;
+}
+.pluginErrors {
+  max-height: 24vh;
+  background: #f3c2740c;
+  border-radius: 7px;
+  border: 1px solid #f3c27440;
+  padding: 2px 12px;
+}
+.pluginErrors p {
+  margin: 4px 0;
+  user-select: text;
+}
+@media (max-width: 1050px) {
+  .pluginCatalog kbd {
+    display: none;
+  }
+}

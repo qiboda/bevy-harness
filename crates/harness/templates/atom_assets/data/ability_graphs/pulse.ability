@@ -1,0 +1,10 @@
+meta { slot = Q, ranks = 1, name = "脉冲" }
+
+entry: ability.entry {
+    start [
+        surge: buff.add {
+            script = "pulse",
+            remove [ done: log { message = "脉冲结束" } ]
+        }
+    ]
+}

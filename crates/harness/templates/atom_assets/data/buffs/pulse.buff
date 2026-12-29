@@ -1,0 +1,10 @@
+buff {
+    name = "脉冲放大",
+    duration = 0.8,
+    max_layer = 1,
+    start_added = ["state.pulse"],
+}
+
+entry: buff.entry {
+    start [ begin: log { message = "脉冲生效" } ]
+}

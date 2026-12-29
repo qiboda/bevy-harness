@@ -1,0 +1,22 @@
+{
+  "apiVersion": 1,
+  "id": "team.quick-check",
+  "name": "编译检查",
+  "version": "1.0.0",
+  "description": "查看项目的编译环境，快速切换 Debug 和 Release 检查。",
+  "panel": [
+    { "type": "text", "text": "{{project.name}} · {{project.version}} / {{target.key}}" },
+    {
+      "type": "metrics",
+      "items": [
+        { "label": "Rust", "value": "{{project.rust}}" },
+        { "label": "目标数", "value": "{{project.targets}}" },
+        { "label": "运行中", "value": "{{tasks.running}}" }
+      ]
+    }
+  ],
+  "presets": [
+    { "name": "开发检查", "mode": "check", "release": false },
+    { "name": "发布检查", "mode": "check", "release": true }
+  ]
+}

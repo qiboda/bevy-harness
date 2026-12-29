@@ -9,6 +9,7 @@ pub mod foam;
 pub mod lore;
 pub mod mcp;
 pub mod perfetto;
+pub mod plugins;
 pub mod project;
 pub mod regression;
 pub mod review;

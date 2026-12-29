@@ -1,0 +1,19 @@
+{
+  "apiVersion": 1,
+  "id": "harness.frames",
+  "name": "帧测试工具箱",
+  "version": "1.0.0",
+  "description": "为程序和示例准备短时运行、离屏截图和性能采集预设。可从运行台或目标右键菜单应用。",
+  "presets": [
+    { "name": "快速冒烟", "mode": "frame", "frames": 30 },
+    { "name": "离屏截图", "mode": "frame", "frames": 120, "headless": true, "capture": true },
+    { "name": "性能采样", "mode": "frame", "frames": 300, "perfetto": true, "release": true }
+  ],
+  "panel": [
+    {
+      "type": "text",
+      "text": "当前目标为 {{target.kind}} {{target.name}}，需启用的特性为 {{target.required}}。"
+    },
+    { "type": "history", "scope": "project", "limit": 5 }
+  ]
+}

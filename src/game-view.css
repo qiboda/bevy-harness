@@ -1,0 +1,150 @@
+.gameView,
+.framePanel,
+.viewEmpty {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+}
+.gameView .heading {
+  margin: 0;
+}
+.gameView h1,
+.stepBar span {
+  flex: none;
+}
+.gameView select {
+  max-width: min(32vw, 370px);
+  text-overflow: ellipsis;
+}
+.gameView .heading .primary {
+  max-width: 24vw;
+  overflow: hidden;
+}
+.framePanel,
+.viewEmpty {
+  flex: 1;
+}
+.viewEmpty {
+  justify-content: center;
+  align-items: center;
+  gap: 12px;
+  text-align: center;
+  padding: 18px;
+}
+.viewEmpty > svg {
+  color: var(--mint);
+  width: 36px;
+  height: 36px;
+}
+.frameBar,
+.stepBar {
+  gap: 12px;
+  flex: none;
+  min-width: 0;
+}
+.stepBar .secondary {
+  height: 33px;
+}
+.stepBar small,
+.stepBar code {
+  min-width: 0;
+}
+.stepBar small {
+  gap: 12px;
+}
+.frameBar {
+  padding: 11px 15px;
+  font-size: 13px;
+}
+.frameBar .primary,
+.frameBar select {
+  height: 34px;
+}
+.frameBar select {
+  padding: 4px 10px;
+}
+.frameBar label {
+  white-space: nowrap;
+  gap: 7px;
+}
+.frameStage {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr);
+  place-items: center;
+  gap: 2px;
+  background: #0d1014;
+  color: var(--muted);
+  isolation: isolate;
+}
+.frameStage.split {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.frameStage figure {
+  position: relative;
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+}
+.frameStage img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.frameStage figcaption {
+  position: absolute;
+  left: 12px;
+  top: 12px;
+  background: #0b101bd1;
+  padding: 4px 9px;
+  border-radius: 5px;
+  color: #fff;
+  font-size: 12px;
+}
+.frameStage.diff figure {
+  grid-area: 1/1;
+}
+.frameStage.diff figure:first-child figcaption {
+  display: none;
+}
+.frameStage.diff figure:last-child img {
+  mix-blend-mode: difference;
+}
+.frameMeta {
+  color: var(--sub);
+  min-height: 48px;
+  flex-wrap: wrap;
+}
+.frameMeta input {
+  width: 70px;
+  padding: 3px 6px;
+}
+.frameError {
+  padding: 8px 16px;
+  overflow: auto;
+  max-height: 85px;
+  font-size: 13px;
+  user-select: text;
+}
+@media (max-width: 1080px) {
+  .gameView .heading {
+    gap: 8px;
+  }
+  .gameView select {
+    max-width: 24vw;
+  }
+  .frameBar {
+    gap: 8px;
+    padding: 9px 10px;
+  }
+  .frameBar .segment button {
+    padding: 0 8px;
+  }
+}

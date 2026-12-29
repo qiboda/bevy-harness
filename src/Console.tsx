@@ -24,6 +24,9 @@ import {
   modes,
 } from './types'
 import { CopyButton } from './ui'
+import { action, copy, useContextMenu } from './ContextMenu'
+import { TraceButton } from './Perfetto'
+import { diagnosticLink, type Location } from './sourceNavigation'
 
 const stamp = (ms: number) => new Date(ms).toLocaleTimeString('zh-CN', { hour12: false })
 const labels: Record<string, string> = {
@@ -35,6 +38,7 @@ const labels: Record<string, string> = {
   stopped: 'STOP',
   timeout: 'TIME',
   failed: 'FAIL',
+  regression: 'FAIL',
   unverified: 'WARN',
 }
 
@@ -55,6 +59,7 @@ function parse(l: Line) {
 }
 
 type Props = {
+  openSource: (location: Location) => void
   p: Project
   t: Target
   report: Report | null
@@ -66,7 +71,19 @@ type Props = {
   children: ReactNode
 }
 
-export function Console({ p, t, report, last, max, zoom, inspect, history, children }: Props) {
+export function Console({
+  p,
+  t,
+  report,
+  last,
+  max,
+  zoom,
+  inspect,
+  history,
+  openSource,
+  children,
+}: Props) {
+  const menu = useContextMenu()
   const [opened] = useState(Date.now)
   const [filter, setFilter] = useState('')
   const [find, setFind] = useState(false)
@@ -136,8 +153,41 @@ export function Console({ p, t, report, last, max, zoom, inspect, history, child
     setFind(false)
     setFilter('')
   }
+  const clearDisplay = () => {
+    setClear(entries.at(-1)?.n ?? 0)
+    setLevel('')
+  }
+  const toggleFind = () => (find ? closeFilter() : setFind(true))
   return (
-    <section className="panel console">
+    <section
+      className="panel console"
+      onContextMenu={(e) => {
+        const row = (e.target as Element).closest<HTMLElement>('[data-log-index]')
+        menu(
+          e,
+          '控制台 · ' + t.name,
+          [
+            row && copy('复制这条日志', lines[Number(row.dataset.logIndex)]?.text),
+            copy('复制当前显示的日志', plain),
+            s && copy('复制本次 Cargo 命令', s.command, TerminalSquare),
+          ],
+          [
+            action(Search, find ? '关闭日志搜索' : '搜索日志', toggleFind),
+            (errors > 0 || level === 'error') &&
+              action(CircleAlert, level === 'error' ? '取消错误筛选' : '仅显示错误', () =>
+                toggleLevel('error'),
+              ),
+            (warnings > 0 || level === 'warn') &&
+              action(TriangleAlert, level === 'warn' ? '取消警告筛选' : '仅显示警告', () =>
+                toggleLevel('warn'),
+              ),
+            action(History, '查看运行历史', history),
+            action(max ? Minimize2 : Maximize2, max ? '还原布局' : '展开控制台', zoom),
+          ],
+          [plain && action(Eraser, '清空显示', clearDisplay)],
+        )
+      }}
+    >
       <div className="row toolbar consoleTop">
         <TerminalSquare />
         <h2>控制台</h2>
@@ -149,6 +199,7 @@ export function Console({ p, t, report, last, max, zoom, inspect, history, child
           </small>
         )}
         <span className="grow" />
+        {s?.trace && <TraceButton key={s.id} run={s} />}
         {inspect && (
           <button className="shortcutLink" onClick={inspect}>
             <Boxes />
@@ -186,22 +237,10 @@ export function Console({ p, t, report, last, max, zoom, inspect, history, child
             {warnings}
           </button>
         )}
-        <button
-          className="icon"
-          title="过滤日志"
-          aria-pressed={find}
-          onClick={() => (find ? closeFilter() : setFind(true))}
-        >
+        <button className="icon" title="过滤日志" aria-pressed={find} onClick={toggleFind}>
           <Search />
         </button>
-        <button
-          className="icon"
-          title="清空显示"
-          onClick={() => {
-            setClear(entries.at(-1)?.n ?? 0)
-            setLevel('')
-          }}
-        >
+        <button className="icon" title="清空显示" onClick={clearDisplay}>
           <Eraser />
         </button>
         <CopyButton text={plain} title="复制日志" />
@@ -241,13 +280,31 @@ export function Console({ p, t, report, last, max, zoom, inspect, history, child
           setFollow(el.scrollHeight - el.clientHeight - el.scrollTop < 30)
         }}
       >
-        {lines.map((l) => (
-          <div key={l.n}>
-            <time>{stamp((s?.started ?? opened) + l.ms)}</time>
-            <b className={l.level}>{labels[l.level] || l.level.toUpperCase()}</b>
-            <span>{l.text || ' '}</span>
-          </div>
-        ))}
+        {lines.map((l, index) => {
+          const link = diagnosticLink(l.text)
+          return (
+            <div key={l.n} data-log-index={index}>
+              <time>{stamp((s?.started ?? opened) + l.ms)}</time>
+              <b className={l.level}>{labels[l.level] || l.level.toUpperCase()}</b>
+              <span>
+                {link ? (
+                  <>
+                    {link.prefix}
+                    <button
+                      className="sourceLink"
+                      title="跳转到源码"
+                      onClick={() => openSource(link.location)}
+                    >
+                      {l.text.slice(link.prefix.length)}
+                    </button>
+                  </>
+                ) : (
+                  l.text || ' '
+                )}
+              </span>
+            </div>
+          )
+        })}
         {!lines.length && (
           <small>{filter || level ? '没有匹配的日志' : '已清空显示，运行历史仍会保留完整记录。'}</small>
         )}

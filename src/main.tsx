@@ -1,17 +1,29 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
   Bot,
+  BookOpen,
   Boxes,
+  Images,
   History,
+  Layers3,
   PanelLeftOpen,
+  Puzzle,
   Settings as SettingsIcon,
   Square,
   PanelsTopLeft,
+  MonitorPlay,
   Keyboard,
   GitCommitHorizontal,
+  GitBranch,
   Package,
   Folder,
+  CodeXml,
+  FileCode2,
+  Play,
+  RefreshCw,
+  Star,
+  StarOff,
   X,
   ChevronRight,
   CheckCircle2,
@@ -20,7 +32,9 @@ import { isTauri } from '@tauri-apps/api/core'
 import {
   invoke,
   type Chain,
+  type Baseline,
   type Environment,
+  type FolderTool,
   type Project,
   type Target,
   type Spec,
@@ -38,34 +52,71 @@ import {
   taskSpec,
 } from './types'
 import { Busy, Modal } from './ui'
+import { ContextMenus, action, copy, useContextMenu } from './ContextMenu'
 import { EngineDialog, type EngineOptions } from './Engine'
 import { Settings } from './Settings'
 import { ProjectMenu, Sidebar } from './Sidebar'
+import { useSourceBrowser } from './useSourceBrowser'
+import type { SourceQuote } from './attachments'
 import { Run } from './Run'
-import { Inspector } from './Inspector'
+import { AssetPage } from './AssetPage'
+import { FoamPage } from './FoamPage'
+import type { DocumentPanel } from './foam'
+import { EcsPage } from './EcsPage'
+import { GameView } from './GameView'
 import { Tools, Records } from './Tools'
-import { Agent } from './Agent'
+import { AgentWorkspaces } from './AgentWorkspaces'
+import { TaskCenter } from './TaskCenter'
+import { LorePage } from './LorePage'
+import { PluginPage, PluginPresets } from './PluginPage'
+import { applyPreset, type Preset } from './plugins'
+import { usePlugins } from './usePlugins'
+import './tasks.css'
 import { Launcher, rememberProject } from './Launcher'
+import { rememberPosition, resumeWorkspace, type EcsView } from './navigation'
 import './style.css'
 import './workspace.css'
 import './pages.css'
+import './foam.css'
 import './launcher.css'
 
 const tabs = [
   ['run', '运行台', PanelsTopLeft],
+  ['tasks', '任务', Layers3],
+  ['view', '画面', MonitorPlay],
+  ['assets', '资产', Images],
+  ['foam', '文档', BookOpen],
   ['ecs', 'ECS', Boxes],
   ['agent', 'Agent', Bot],
+  ['lore', '版本', GitBranch],
   ['history', '历史', History],
+  ['plugins', '插件', Puzzle],
 ] as const
 type Page = (typeof tabs)[number][0] | 'mcp'
 const serverKey = 'bevy/example/server'
+function savedSpec(root: string, t: Target) {
+  const spec = read('spec' + root + t.key, initial(t))
+  return spec.target === t.key ? spec : initial(t)
+}
+
 function App() {
+  const menu = useContextMenu()
   const [home, setHome] = useState(true)
   const [env, setEnv] = useState<Environment>()
   const [project, setProject] = useState<Project>()
+  const updateVersion = useCallback((root: string, branch: string, revision: string) => {
+    setProject((current) =>
+      current?.root === root && (current.branch !== branch || current.revision !== revision)
+        ? { ...current, branch, revision }
+        : current,
+    )
+  }, [])
+  const [toolProject, setToolProject] = useState<Project>()
   const [selection, setSelection] = useState<Spec>()
   const [stars, setStars] = useState<string[]>([])
   const [page, go] = useState<Page>('run')
+  const [ecsView, setEcsView] = useState<EcsView>('entities')
+  const [archiveId, showArchive] = useState('')
   const [shortcuts, showShortcuts] = useState(false)
   const [error, fail] = useState('')
   const [loading, load] = useState(true)
@@ -75,9 +126,14 @@ function App() {
   const [historyLoading, setHistoryLoading] = useState(false)
   const [refresh, setRefresh] = useState(0)
   const [report, setReport] = useState<Report | null>(null)
+  const [tasks, setTasks] = useState<Summary[]>([])
+  const [baselines, setBaselines] = useState<Baseline[]>([])
+  const [queue, setQueue] = useState<Baseline[]>([])
+  const [launchErrors, setLaunchErrors] = useState<Record<string, { at: number; reason: string }>>({})
+  const [approving, approve] = useState<Summary>()
   const [starting, setStarting] = useState(false)
   const [manualPort, setPort] = useState<number>(() => read('port', 15702))
-  const [connected, setInfo] = useState<(Info & { port: number }) | null>(null)
+  const [connected, setInfo] = useState<(Info & { port: number; runId?: string }) | null>(null)
   const [brpError, connectionError] = useState('')
   const [connecting, wait] = useState(false)
   const [repair, setRepair] = useState<{ options: EngineOptions; path: string; toolchain?: Chain }>()
@@ -85,21 +141,57 @@ function App() {
   const [settings, show] = useState<'project' | 'api' | 'chatgpt' | null>(null)
   const [temporaryKey, setTemporaryKey] = useState('')
   const [agentBusy, setAgentBusy] = useState(false)
+  const [documentPanel, setDocumentPanel] = useState<DocumentPanel>()
+  const [pendingQuotes, setPendingQuotes] = useState<SourceQuote[]>([])
+  const [reviewCount, setReviewCount] = useState(0)
+  const [documentRevision, setDocumentRevision] = useState(0)
+  const refreshDocuments = useCallback(() => setDocumentRevision((n) => n + 1), [])
   const [hidden, hide] = useState(false)
   const searchRef = useRef<HTMLInputElement>(null)
+  const assetSearchRef = useRef<HTMLInputElement>(null)
+  const noteSearchRef = useRef<HTMLInputElement>(null)
+  const pluginSearchRef = useRef<HTMLInputElement>(null)
   const conversationRef = useRef<HTMLInputElement>(null)
+  const plugins = usePlugins(project)
+  const presetPlugins = plugins.active.filter((p) => p.manifest.presets?.length)
+  const [presetTarget, showPresets] = useState<Target>()
   const p = project
   const spec = selection
   const target = p?.targets.find((t) => t.key === spec?.target)
+  const quoteInAgent = (quotes: SourceQuote[]) => {
+    setPendingQuotes((prev) => [...prev, ...quotes])
+    go('agent')
+  }
+  const sourceBrowser = useSourceBrowser(target, quoteInAgent)
+  useEffect(() => {
+    if (!sourceBrowser.macros || !p) return
+    const root = p.root
+    // A server authorized to execute macros must not outlive this opt-in.
+    return () => {
+      void invoke('source_stop', { root }).catch(() => {})
+    }
+  }, [sourceBrowser.macros, target, p?.root])
+  const searchFiles = (files: boolean) => {
+    hide(false)
+    sourceBrowser.showFiles(files)
+    requestAnimationFrame(() => searchRef.current?.select())
+  }
   const busy = report?.summary.state === 'running'
   const managed = busy && report.summary.managedBrp
-  const port = managed ? (report.summary.brpPort ?? 0) : manualPort
-  const info = connected?.port === port ? connected : null
+  const activeCount = tasks.filter((t) => t.state === 'running').length
+  const runId = managed ? report.summary.id : undefined
+  const port = managed
+    ? (report.summary.brpPort ?? 0)
+    : tasks.some((t) => t.state === 'running' && t.managedBrp)
+      ? 0
+      : manualPort
+  const connection = useMemo(() => ({ port, runId }), [port, runId])
+  const info = connected?.port === port && connected?.runId === runId ? connected : null
   const server = p?.targets.find((t) => t.key === serverKey)
   const running = busy ? report.summary : null
-  const lock = busy || starting || loading
+  const lock = busy || !!activeCount || !!queue.length || starting || loading
   const activeTarget = p?.targets.find((t) => t.key === running?.spec.target)
-  const select = (t: Target) => saveSpec(read('spec' + p!.root + t.key, initial(t)))
+  const select = (t: Target) => saveSpec(savedSpec(p!.root, t))
   const saveSpec = (s: Spec) => {
     setSelection(s)
     if (p) {
@@ -108,28 +200,44 @@ function App() {
     }
   }
   const pick = (t: Target) => {
+    if (t === target) sourceBrowser.navigate({ path: sourceBrowser.entry })
     select(t)
     go('run')
   }
-  const activateProject = (next: Project, path: string, toolchain?: Chain) => {
+  const activateProject = (
+    next: Project,
+    options: { path?: string; toolchain?: Chain; target?: string; ecsView?: EcsView },
+  ) => {
     if (p?.root !== next.root) {
       setTemporaryKey('')
       setInfo(null)
       connectionError('')
     }
-    const key = read('target' + next.root, '')
+    const key = options.target ?? read('target' + next.root, '')
     const t =
       next.targets.find((t) => t.key === key) ??
       next.targets.find((t) => t.key === serverKey) ??
       next.targets.find((t) => t.kind === 'bin' && t.package === next.name) ??
       next.targets.find((t) => t.kind === 'example') ??
       next.targets[0]
-    setSelection(read('spec' + next.root + t.key, initial(t)))
+    setSelection(savedSpec(next.root, t))
+    showPresets(undefined)
     setStars(read('stars' + next.root, []))
-    rememberProject(next, path, toolchain)
+    if (options.path) rememberProject(next, options.path, options.toolchain)
     setHome(false)
+    sourceBrowser.showFiles(false)
     setProject(next)
+    setEcsView(options.ecsView ?? 'entities')
     setHistory([])
+    setDocumentPanel(undefined)
+    setPendingQuotes([])
+    setReviewCount(0)
+    setBaselines([])
+    setTasks([])
+    setQueue([])
+    setLaunchErrors({})
+    approve(undefined)
+    showArchive('')
     go('run')
     setReport(null)
   }
@@ -145,7 +253,7 @@ function App() {
         setRepair({ options: next.missingEngine, path, toolchain })
         return
       }
-      activateProject(next, path, toolchain)
+      activateProject(next, { path, toolchain })
     } catch (e) {
       fail(String(e))
     } finally {
@@ -160,7 +268,34 @@ function App() {
       fail(String(e))
     }
   }
-  const reload = () => open(read('last', { path: p!.root }).path, p!.toolchain)
+  const reload = async () => {
+    fail('')
+    load(true)
+    try {
+      const next = await invoke<Project>('refresh_metadata')
+      setProject(next)
+      setSelection((current) =>
+        next.targets.some((t) => t.key === current?.target)
+          ? current
+          : savedSpec(next.root, next.targets[0]),
+      )
+    } catch (e) {
+      fail('无法重新扫描项目 · ' + String(e))
+    } finally {
+      load(false)
+    }
+  }
+  const showJob = (item: Summary) => {
+    setReport((prev) => (prev?.summary.id === item.id ? prev : { summary: item, lines: [] }))
+    if (item.state !== 'running')
+      invoke<Report>('poll', { id: item.id, after: 0 })
+        .then((r) => setReport((prev) => (prev?.summary.id === item.id ? r : prev)))
+        .catch((e) => fail(String(e)))
+  }
+  const openFolder = (tool: FolderTool) => {
+    fail('')
+    invoke<void>('open_project_folder', { tool }).catch((e) => fail(String(e)))
+  }
   useEffect(() => {
     if (!isTauri()) {
       fail('新建或打开项目需要桌面端，请运行 npm run desktop。')
@@ -168,10 +303,34 @@ function App() {
       return
     }
     invoke<Environment>('environment')
-      .then(setEnv)
+      .then(({ active, ...env }) => {
+        setEnv(env)
+        if (active) {
+          const position = resumeWorkspace(active)
+          activateProject(active.project, { target: position.target, ecsView: position.ecsView })
+          setTasks(active.tasks)
+          if (position.summary) showJob(position.summary)
+          setHome(position.home)
+          showArchive(position.archiveId)
+          setCurrentOnly(position.currentOnly)
+          go(tabs.find(([id]) => id === position.page)?.[0] ?? 'run')
+        }
+      })
       .catch((e) => fail(String(e)))
       .finally(() => load(false))
   }, [])
+  useEffect(() => {
+    if (!p || !spec) return
+    rememberPosition('workspace', p.root, {
+      page: page === 'mcp' ? 'agent' : page,
+      ecsView,
+      home,
+      target: spec.target,
+      taskId: report?.summary.id,
+      archiveId,
+      currentOnly,
+    })
+  }, [p, page, ecsView, home, spec?.target, report?.summary.id, archiveId, currentOnly])
   useEffect(() => {
     if (!p) return
     let ignore = false
@@ -190,15 +349,93 @@ function App() {
     return () => {
       ignore = true
     }
-  }, [p, report?.summary.state, agentBusy, refresh, page === 'history'])
+  }, [
+    p,
+    report?.summary.state,
+    activeCount,
+    agentBusy,
+    refresh,
+    page === 'history',
+    page === 'view',
+    page === 'tasks',
+    page === 'plugins',
+  ])
+  useEffect(() => {
+    if (!p) return
+    let ignore = false
+    invoke<Baseline[]>('baselines')
+      .then((rows) => {
+        if (!ignore) setBaselines(rows)
+      })
+      .catch((e) => {
+        if (!ignore) fail(String(e))
+      })
+    return () => {
+      ignore = true
+    }
+  }, [p, refresh, page === 'tasks'])
+  useEffect(() => {
+    if (!p) return
+    let ignore = false,
+      timer: number
+    async function update() {
+      try {
+        const rows = await invoke<Summary[]>('tasks')
+        if (ignore) return
+        setTasks(rows)
+        if (!rows.some((row) => row.state === 'running')) return
+      } catch (e) {
+        if (!ignore) fail(String(e))
+      }
+      if (!ignore) timer = window.setTimeout(update, 550)
+    }
+    update()
+    return () => {
+      ignore = true
+      clearTimeout(timer)
+    }
+  }, [p, report?.summary.id, refresh, starting, page === 'tasks'])
+  // Keep the queue in the workbench so the user can stop queued cases independently.
+  const submitting = useRef(false)
+  useEffect(() => {
+    if (
+      !p ||
+      starting ||
+      submitting.current ||
+      !queue.length ||
+      tasks.filter((t) => t.state === 'running' && t.spec.baselineId).length >= 2
+    )
+      return
+    const item = queue[0]
+    submitting.current = true
+    setStarting(true)
+    invoke<Summary>('start', { spec: { ...item.spec, baselineId: item.id } })
+      .then((summary) => {
+        setTasks((rows) => [summary, ...rows.filter((r) => r.id !== summary.id)])
+      })
+      .catch((e) => {
+        const error = { at: Date.now(), reason: String(e) }
+        setLaunchErrors((prev) => ({ ...prev, [item.id]: error }))
+        fail(item.name + ' · ' + error.reason)
+      })
+      .finally(() => {
+        setQueue((q) => (q[0] === item ? q.slice(1) : q))
+        submitting.current = false
+        setStarting(false)
+      })
+  }, [p, queue, starting, tasks])
+
   const launch = async (s: Spec, destination: Page = 'run') => {
-    if (lock) return
+    if (starting || loading) return
     setStarting(true)
     fail('')
     connectionError('')
     try {
       const summary = await invoke<Summary>('start', { spec: taskSpec(s) })
       setReport({ summary, lines: [] })
+      setTasks((rows) => [summary, ...rows.filter((r) => r.id !== summary.id)])
+      setInfo(null)
+      showArchive('')
       go(destination)
     } catch (e) {
       fail(String(e))
@@ -206,22 +443,32 @@ function App() {
       setStarting(false)
     }
   }
-  const stop = () => invoke('stop').catch((e) => fail(String(e)))
+  const stopInstance = (id: string) => invoke('stop', { id }).catch((e) => fail(String(e)))
+  const stop = () => {
+    if (running) stopInstance(running.id)
+  }
   useEffect(() => {
     if (!busy) return
+    const id = report.summary.id
     let after = 0,
       gone = false,
       timer: number
     const poll = async () => {
       try {
-        const r = await invoke<Report>('poll', { after })
+        const r = await invoke<Report>('poll', { id, after })
         if (gone || !r) return
         after = r.lines.at(-1)?.n ?? after
-        setReport((prev) => ({
-          summary: r.summary,
-          lines:
-            !r.lines.length && prev ? prev.lines : [...(prev?.lines ?? []), ...r.lines].slice(-1500),
-        }))
+        setReport((prev) =>
+          prev?.summary.id !== id
+            ? prev
+            : {
+                summary: r.summary,
+                lines:
+                  !r.lines.length && prev
+                    ? prev.lines
+                    : [...(prev?.lines ?? []), ...r.lines].slice(-1500),
+              },
+        )
         if (r.summary.state !== 'running') return
       } catch (e) {
         if (!gone) fail(String(e))
@@ -239,7 +486,7 @@ function App() {
     wait(true)
     connectionError('')
     try {
-      setInfo({ ...(await rpc<Info>(port, 'app.info')), port })
+      setInfo({ ...(await rpc<Info>(connection, 'app.info')), ...connection })
     } catch (e) {
       setInfo(null)
       connectionError(String(e))
@@ -252,9 +499,9 @@ function App() {
     let cancelled = false
     let timer: number
     const probe = () => {
-      rpc<Info>(port, 'app.info')
+      rpc<Info>(connection, 'app.info')
         .then((data) => {
-          if (!cancelled) setInfo({ ...data, port })
+          if (!cancelled) setInfo({ ...data, ...connection })
         })
         .catch(() => {
           if (!cancelled) setInfo(null)
@@ -268,21 +515,57 @@ function App() {
       cancelled = true
       clearTimeout(timer)
     }
-  }, [port, busy, !!info])
+  }, [connection, busy, !!info])
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (e.key === 'F5' || e.key === 'F6') e.preventDefault()
       if (home || document.querySelector('dialog[open]') || !spec || e.isComposing) return
       if (e.key === 'F5' || e.key === 'F6') {
         if (e.repeat) return
-        if (e.key === 'F5') launch(spec)
+        if (e.key === 'F5') launch(spec, page === 'ecs' || page === 'view' ? page : 'run')
         else if (busy) stop()
+      }
+      if (page === 'run' && e.ctrlKey && e.key.toLowerCase() === 'p') {
+        e.preventDefault()
+        searchFiles(true)
+      }
+      if (
+        page === 'run' &&
+        !e.defaultPrevented &&
+        !(e.target as Element)?.closest?.('input,textarea,select') &&
+        document.querySelector<HTMLElement>('.sourcePane')?.offsetHeight
+      ) {
+        if (e.altKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+          e.preventDefault()
+          sourceBrowser.navigate(e.key === 'ArrowLeft' ? 'back' : 'forward')
+        }
+        if (e.ctrlKey && ['f', 'g'].includes(e.key.toLowerCase())) {
+          e.preventDefault()
+          if (e.key.toLowerCase() === 'f') sourceBrowser.api.current?.find()
+          else sourceBrowser.api.current?.goToLine()
+        }
+        if (e.ctrlKey && e.key.toLowerCase() === 'l' && !e.altKey && !e.shiftKey) {
+          e.preventDefault()
+          if (!e.repeat) sourceBrowser.api.current?.quote()
+        }
       }
       if (e.ctrlKey && e.key.toLowerCase() === 'k') {
         e.preventDefault()
-        if (page !== 'agent') go('run')
-        hide(false)
-        const input = page === 'agent' ? conversationRef : searchRef
+        const input =
+          page === 'agent'
+            ? conversationRef
+            : page === 'assets'
+              ? assetSearchRef
+              : page === 'foam'
+                ? noteSearchRef
+                : page === 'plugins'
+                  ? pluginSearchRef
+                  : searchRef
+        if (input === searchRef) {
+          go('run')
+          searchFiles(false)
+          return
+        }
         requestAnimationFrame(() => input.current?.select())
       }
       if (e.ctrlKey && e.key === '/') {
@@ -325,11 +608,12 @@ function App() {
       close={() => setRepair(undefined)}
       update={(next, shared) => {
         setEnv({ ...env, engine: shared })
-        activateProject(next, repair.path, repair.toolchain)
+        activateProject(next, repair)
         setRepair(undefined)
       }}
     />
   )
+  if (!env && loading) return null
   if (!p || !target || !spec || !env)
     return (
       <>
@@ -337,16 +621,70 @@ function App() {
         {repairDialog}
       </>
     )
+  const showPicture = (id: string) => {
+    showArchive(id)
+    go('view')
+  }
+  const inspectJob = (item: Summary, page: Page = 'run') => {
+    const t = p.targets.find((t) => t.key === item.spec.target)
+    if (t) select(t)
+    setInfo(null)
+    connectionError('')
+    showArchive('')
+    showJob(item)
+    go(page)
+  }
   const restore = (s: Spec) => {
     const existing = p.targets.find((t) => t.key === s.target)
     if (!existing) {
       fail('该目标已不在工作区中')
       return
     }
-    saveSpec({ ...initial(existing), ...s, frames: s.frames ?? 120, log: s.log ?? '' })
+    saveSpec({ ...initial(existing), ...s, baselineId: null, frames: s.frames ?? 120, log: s.log ?? '' })
     go('run')
   }
   const currentReport = report?.summary.spec.target === target.key ? report : null
+  const applyPluginPreset = (t: Target, preset: Preset) => {
+    const config = t.key === target.key ? spec : savedSpec(p.root, t)
+    saveSpec(applyPreset(config, preset))
+    showPresets(undefined)
+    go('run')
+  }
+  const targetMenu = (e: MouseEvent, t: Target) => {
+    const selected = t.key === target.key
+    const config = selected ? spec : savedSpec(p.root, t)
+    const saved = stars.includes(t.key)
+    menu(
+      e,
+      t.name,
+      [
+        (!selected || sourceBrowser.history.current.path !== sourceBrowser.entry) &&
+          action(FileCode2, '查看入口源码', () => pick(t)),
+        !starting &&
+          !loading &&
+          action(
+            Play,
+            running?.spec.target === t.key ? '再启动一个实例' : '开始' + modes[config.mode],
+            () => {
+              if (!selected) select(t)
+              launch(config)
+            },
+            selected ? 'F5' : undefined,
+          ),
+        action(History, '查看运行历史', () => {
+          if (!selected) select(t)
+          setCurrentOnly(true)
+          go('history')
+        }),
+        action(saved ? StarOff : Star, saved ? '取消收藏' : '收藏目标', () => toggle(t.key)),
+        !!presetPlugins.length &&
+          !loading &&
+          !starting &&
+          action(Puzzle, '插件预设…', () => showPresets(t)),
+      ],
+      [copy('复制入口路径', t.path.replaceAll('\\', '/')), copy('复制目标标识', t.key)],
+    )
+  }
   const sceneTarget = runnable(target) ? target : server
   const openLogs = () => {
     const t = p.targets.find((t) => t.key === report?.summary.spec.target)
@@ -366,7 +704,25 @@ function App() {
     <>
       {repairDialog}
       {home && launcher}
-      <div className="shell" hidden={home}>
+      <div
+        className="shell"
+        hidden={home}
+        onContextMenu={(e) =>
+          menu(
+            e,
+            p.name,
+            [
+              action(CodeXml, '在 VS Code 中打开项目', () => openFolder('vscode')),
+              action(Folder, '打开项目文件夹', () => openFolder('explorer')),
+              copy('复制项目路径', p.root),
+            ],
+            [
+              !lock && !agentBusy && action(RefreshCw, '重新扫描项目', reload),
+              action(Keyboard, '查看快捷键', () => showShortcuts(true), 'Ctrl+/'),
+            ],
+          )
+        }
+      >
         <header>
           <div className="brand">
             <img alt="" src="/bevy.svg" />
@@ -377,12 +733,19 @@ function App() {
               fail('')
               setHome(true)
             }}
-            {...{ p, reload }}
+            {...{ p, reload, loading, openFolder }}
             engine={() => showEngine(true)}
             busy={lock || agentBusy}
             open={browse}
           />
           <span className="grow" />
+          {(activeCount > 0 || queue.length > 0) && (
+            <button className="taskCount" title="管理运行实例" onClick={() => go('tasks')}>
+              <Layers3 />
+              {activeCount}
+              {queue.length > 0 ? ' + ' + queue.length : ''}
+            </button>
+          )}
           {running && (
             <div className="row taskStatus">
               <button onClick={openLogs} title={running.spec.target + ' · 查看日志'}>
@@ -398,13 +761,31 @@ function App() {
           <button
             className={'connection ' + (info ? 'accent' : !port || connecting ? 'warn' : '')}
             onClick={() => {
+              if (!port && !managed) {
+                go('tasks')
+                return
+              }
               go('ecs')
               if (!info && port && !connecting) connect()
             }}
-            title={port ? '127.0.0.1:' + port + ' · 打开 ECS 检查器' : '等待应用报告动态端口'}
+            title={
+              port
+                ? '127.0.0.1:' + port + ' · 打开 ECS 检查器'
+                : managed
+                  ? '等待应用报告动态端口'
+                  : '请在任务页选择一个运行实例'
+            }
           >
             <i className="dot" />
-            {info ? 'BRP 已连接' : !port ? 'BRP 启动中' : connecting ? 'BRP 连接中' : 'BRP 未连接'}
+            {info
+              ? 'BRP 已连接'
+              : !port
+                ? managed
+                  ? 'BRP 启动中'
+                  : '选择实例'
+                : connecting
+                  ? 'BRP 连接中'
+                  : 'BRP 未连接'}
           </button>
           <span className="separator" />
           <button className="icon" title="快捷键 (Ctrl+/)" onClick={() => showShortcuts(true)}>
@@ -434,29 +815,43 @@ function App() {
                 <button
                   key={id}
                   aria-current={active ? 'page' : undefined}
-                  title={id === 'ecs' ? 'ECS 检查器' : id === 'history' ? '运行历史' : name}
+                  title={
+                    id === 'ecs'
+                      ? 'ECS 检查器'
+                      : id === 'history'
+                        ? '运行历史'
+                        : id === 'foam' && reviewCount
+                          ? '文档 · ' + reviewCount + ' 篇待审阅'
+                          : name
+                  }
                   onClick={() => {
                     setCurrentOnly(false)
+                    if (id === 'view') showArchive('')
                     go(id)
                   }}
                 >
                   <Icon />
                   {name}
                   {id === 'agent' && agentBusy && <i className="dot running" />}
+                  {id === 'foam' && reviewCount > 0 && <i className="dot warn" />}
                 </button>
               )
             })}
           </nav>
           {page === 'run' &&
             (hidden ? (
-              <button className="showAside" title="显示运行目标 (Ctrl+K)" onClick={() => hide(false)}>
+              <button
+                className="showAside"
+                title={sourceBrowser.files ? '显示项目文件 (Ctrl+P)' : '显示运行目标 (Ctrl+K)'}
+                onClick={() => hide(false)}
+              >
                 <PanelLeftOpen />
-                <span>运行目标</span>
+                <span>{sourceBrowser.files ? '项目文件' : '运行目标'}</span>
               </button>
             ) : (
               <Sidebar
                 key={p.root}
-                {...{ p, pick, stars, toggle, loading, reload, searchRef }}
+                {...{ p, pick, stars, toggle, loading, reload, searchRef, targetMenu, sourceBrowser }}
                 busy={lock || agentBusy}
                 running={running?.spec.target}
                 recent={history.map((h) => h.spec.target)}
@@ -476,26 +871,77 @@ function App() {
             {page === 'run' && (
               <Run
                 key={p.root}
-                {...{ p, spec, stop, busy, openLogs }}
+                {...{ p, spec, stop, busy, sourceBrowser }}
+                searchFiles={() => searchFiles(true)}
                 report={currentReport}
                 last={history.find((s) => s.spec.target === target.key)}
                 starting={starting || loading}
                 t={target}
                 setSpec={saveSpec}
+                presets={presetPlugins.length ? () => showPresets(target) : undefined}
                 run={() => launch(spec)}
                 starred={stars.includes(target.key)}
                 toggle={() => toggle(target.key)}
-                inspect={info ? () => go('ecs') : undefined}
+                inspect={
+                  info
+                    ? () => {
+                        setEcsView('entities')
+                        go('ecs')
+                      }
+                    : undefined
+                }
                 history={() => {
                   setCurrentOnly(true)
                   go('history')
                 }}
               />
             )}
+            {page === 'lore' && (
+              <LorePage key={p.root} project={p} updateVersion={updateVersion} quote={quoteInAgent} />
+            )}
+            {page === 'tasks' && (
+              <TaskCenter
+                {...{
+                  tasks,
+                  history,
+                  baselines,
+                  approving,
+                  approve,
+                  inspectJob,
+                  showPicture,
+                  stopInstance,
+                  queue,
+                  launchErrors,
+                }}
+                active={report?.summary.id}
+                run={() => go('run')}
+                queueCases={setQueue}
+                refresh={() => setRefresh((n) => n + 1)}
+              />
+            )}
+            {page === 'plugins' && (
+              <PluginPage
+                key={p.root}
+                project={p}
+                manager={plugins}
+                updated={setProject}
+                locked={lock || agentBusy}
+                {...{ target, tasks, history, pick }}
+                searchRef={pluginSearchRef}
+                apply={loading || starting ? undefined : (preset) => applyPluginPreset(target, preset)}
+              />
+            )}
+            <AssetPage
+              key={p.root + ':' + target.package}
+              visible={page === 'assets' && !home}
+              target={target.key}
+              searchRef={assetSearchRef}
+            />
             {page === 'ecs' && (
-              <Inspector
-                key={port}
-                {...{ port, info, connect, connecting, openLogs, managed }}
+              <EcsPage
+                view={ecsView}
+                onView={setEcsView}
+                {...{ connection, info, connect, connecting, openLogs, managed }}
                 error={brpError}
                 editPort={() => show('project')}
                 running={activeTarget?.name}
@@ -503,7 +949,7 @@ function App() {
                 start={
                   sceneTarget && !lock
                     ? () => {
-                        const s = read('spec' + p.root + sceneTarget.key, initial(sceneTarget))
+                        const s = savedSpec(p.root, sceneTarget)
                         const launchSpec: Spec = { ...s, mode: 'run' }
                         saveSpec(launchSpec)
                         launch(launchSpec, 'ecs')
@@ -512,37 +958,74 @@ function App() {
                 }
               />
             )}
-            <Agent
-              key={'agent:' + p.root}
-              visible={page === 'agent'}
-              {...{ p, target, port }}
-              searchRef={conversationRef}
-              apiKey={temporaryKey}
-              onBusy={setAgentBusy}
-              onTarget={select}
-              connected={!!info}
-              tools={() => go('mcp')}
-              configure={(chatgpt) => show(chatgpt ? 'chatgpt' : 'api')}
-              refreshProject={async () => {
-                if (lock) return
-                try {
-                  const next = await invoke<Project | { missingEngine: EngineOptions }>('open_project', {
-                    path: read('last', { path: p.root }).path,
-                    toolchain: p.toolchain,
-                  })
-                  if ('missingEngine' in next) {
-                    setRepair({ options: next.missingEngine, path: p.root, toolchain: p.toolchain })
-                    return
-                  }
-                  setProject(next)
-                  if (!next.targets.some((t) => t.key === spec.target)) select(next.targets[0])
-                } catch (e) {
-                  fail('无法重新扫描项目 · ' + String(e))
+            {page === 'view' && (
+              <GameView
+                key={p.root}
+                {...{ port, info, archiveId, showArchive, history, baselines, openLogs }}
+                lock={starting || loading}
+                summary={report?.summary}
+                target={sceneTarget}
+                start={() => {
+                  if (!sceneTarget) return
+                  const s = read('spec' + p.root + sceneTarget.key, initial(sceneTarget))
+                  launch({ ...s, mode: 'run' }, 'view')
+                }}
+                setup={() => go('run')}
+              />
+            )}
+            <div className="documentWorkspace" hidden={page !== 'foam' && page !== 'agent'}>
+              <FoamPage
+                key={'foam:' + p.root}
+                root={p.root}
+                visible={page === 'foam' && !home}
+                searchRef={noteSearchRef}
+                documentRevision={documentRevision}
+                agentBusy={agentBusy}
+                onReviewCount={setReviewCount}
+                agentOpen={!!documentPanel}
+                setPanel={setDocumentPanel}
+              />
+              <AgentWorkspaces
+                runId={runId}
+                key={'agent:' + p.root}
+                visible={page === 'agent'}
+                incoming={
+                  pendingQuotes.length
+                    ? { quotes: pendingQuotes, consumed: () => setPendingQuotes([]) }
+                    : undefined
                 }
-              }}
-            />
+                sidebar={
+                  page === 'foam' && !home && documentPanel
+                    ? {
+                        ...documentPanel,
+                        consumed: () => setDocumentPanel({}),
+                        close: () => setDocumentPanel(undefined),
+                        expand: () => go('agent'),
+                      }
+                    : undefined
+                }
+                {...{ p, target, port }}
+                searchRef={conversationRef}
+                apiKey={temporaryKey}
+                onBusy={setAgentBusy}
+                onMainIdle={refreshDocuments}
+                onTarget={select}
+                connected={!!info}
+                tools={(owner) => {
+                  setToolProject(owner)
+                  go('mcp')
+                }}
+                configure={(chatgpt) => show(chatgpt ? 'chatgpt' : 'api')}
+                refreshProject={reload}
+              />
+            </div>
             {page === 'mcp' && (
-              <Tools env={env} p={p} port={port || manualPort} back={() => go('agent')} />
+              <Tools
+                env={env}
+                p={toolProject ?? p}
+                port={toolProject?.root === p.root ? port : 0}
+                back={() => go('agent')}
+              />
             )}
             {page === 'history' && (
               <Records
@@ -553,6 +1036,11 @@ function App() {
                 load={() => setRefresh((x) => x + 1)}
                 selected={target}
                 restore={restore}
+                view={showPicture}
+                approve={(item) => {
+                  approve(item)
+                  go('tasks')
+                }}
               />
             )}
           </main>
@@ -583,9 +1071,27 @@ function App() {
             <ChevronRight />
           </button>
           <button onClick={() => show('project')} title="设置手动连接端口">
-            {port ? '127.0.0.1:' + port : '等待动态端口'}
+            {port ? '127.0.0.1:' + port : managed ? '等待动态端口' : '未选择实例'}
           </button>
         </footer>
+        {presetTarget && (
+          <Modal title="插件预设" close={() => showPresets(undefined)}>
+            <p>
+              目标 <code>{presetTarget.key}</code> · 应用后请在运行台核对配置，按 F5 启动。
+            </p>
+            {presetPlugins.map((plugin) => (
+              <PluginPresets
+                showSource
+                key={plugin.manifest.id}
+                plugin={plugin}
+                target={presetTarget}
+                apply={
+                  loading || starting ? undefined : (preset) => applyPluginPreset(presetTarget, preset)
+                }
+              />
+            ))}
+          </Modal>
+        )}
         {engineDialog && (
           <EngineDialog
             close={() => showEngine(false)}
@@ -613,9 +1119,51 @@ function App() {
                 </dd>
               </div>
               <div>
-                <dt>搜索目标，在 Agent 中搜索对话</dt>
+                <dt>搜索目标、资产、文档、插件或 Agent 对话</dt>
                 <dd>
                   <kbd>Ctrl K</kbd>
+                </dd>
+              </div>
+              <div>
+                <dt>运行台 · 搜索项目文件</dt>
+                <dd>
+                  <kbd>Ctrl P</kbd>
+                </dd>
+              </div>
+              <div>
+                <dt>源码 · 查找 / 跳转到行</dt>
+                <dd>
+                  <kbd>Ctrl F</kbd> <kbd>Ctrl G</kbd>
+                </dd>
+              </div>
+              <div>
+                <dt>源码 · 转到 Rust 定义</dt>
+                <dd>
+                  <kbd>F12</kbd> <kbd>Ctrl + 点击</kbd>
+                </dd>
+              </div>
+              <div>
+                <dt>源码 · 类型定义 / 实现</dt>
+                <dd>
+                  <kbd>Alt F12</kbd> <kbd>Ctrl F12</kbd>
+                </dd>
+              </div>
+              <div>
+                <dt>源码 · 查找引用</dt>
+                <dd>
+                  <kbd>Shift F12</kbd>
+                </dd>
+              </div>
+              <div>
+                <dt>引用选区或文件到 Agent</dt>
+                <dd>
+                  <kbd>Ctrl L</kbd>
+                </dd>
+              </div>
+              <div>
+                <dt>源码 · 后退 / 前进</dt>
+                <dd>
+                  <kbd>Alt ←</kbd> <kbd>Alt →</kbd>
                 </dd>
               </div>
               <div>
@@ -699,4 +1247,16 @@ function App() {
     </>
   )
 }
-createRoot(document.getElementById('root')!).render(<App />)
+// WebView2 handles HTML drops so the Agent can use File objects. Never navigate
+// away from the desktop when a file is dropped outside the composer.
+for (const name of ['dragover', 'drop'] as const) {
+  window.addEventListener(name, (event) => {
+    if (event.dataTransfer?.types.some((type) => type === 'Files' || type === 'text/uri-list'))
+      event.preventDefault()
+  })
+}
+createRoot(document.getElementById('root')!).render(
+  <ContextMenus>
+    <App />
+  </ContextMenus>,
+)

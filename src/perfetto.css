@@ -1,0 +1,59 @@
+.traceHint,
+.traceRow {
+  margin-top: 12px;
+  font-size: 12px;
+}
+.traceRow {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.traceRow .shortcutLink {
+  margin-right: 0;
+}
+.traceRow .secondary,
+.traceViewer .secondary {
+  height: 30px;
+  font-size: 12px;
+}
+dialog:has(.traceViewer) {
+  width: 96vw;
+  max-height: 96vh;
+}
+dialog:has(.traceViewer) > div {
+  padding: 12px 18px 18px;
+}
+.traceViewer {
+  display: flex;
+  flex-direction: column;
+  height: calc(96vh - 70px);
+}
+.traceViewer > .row {
+  padding: 6px 0 12px;
+}
+.traceSurface {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  border-radius: 8px;
+  overflow: hidden;
+}
+.traceSurface iframe {
+  width: 100%;
+  height: 100%;
+  border: none;
+}
+.traceSurface .empty {
+  position: absolute;
+  inset: 0;
+  background: var(--bg);
+}
+@media (max-width: 1080px) {
+  .consoleTop:has(.shortcutLink) .result code {
+    display: none;
+  }
+  .consoleTop .shortcutLink {
+    margin-right: 0;
+  }
+}

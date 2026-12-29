@@ -1,9 +1,10 @@
-use crate::{Desktop, Response, background, credentials, sessions};
+use crate::{Desktop, Response, attachments, background, credentials, sessions};
 use anyhow::{Context, Result, bail, ensure};
-use bevy_harness_core::project::Project;
+use bevy_harness_core::{branches, project::Project};
 use command_group::CommandGroup;
 use serde::Deserialize;
 use serde_json::{Value, json};
+use std::collections::HashMap;
 use std::{
     env,
     io::{BufRead, BufReader, Write},
@@ -19,34 +20,100 @@ use std::{
 use tauri::{Manager, State, ipc::Channel};
 
 #[derive(Default)]
-pub struct Agent(Mutex<Option<Arc<AtomicBool>>>);
+pub struct Agent(Mutex<HashMap<String, Active>>);
+struct Active {
+    id: String,
+    target: String,
+    cancelled: Arc<AtomicBool>,
+}
 impl Agent {
     pub fn busy(&self) -> bool {
-        self.0.lock().unwrap().is_some()
+        !self.0.lock().unwrap().is_empty()
     }
-    pub fn stop(&self) {
-        if let Some(token) = self.0.lock().unwrap().as_ref() {
-            token.store(true, Ordering::Release);
+    pub fn running(&self, lane: Option<&str>) -> bool {
+        self.0.lock().unwrap().contains_key(lane.unwrap_or(""))
+    }
+    pub fn shutdown(&self) {
+        for job in self.0.lock().unwrap().values() {
+            job.cancelled.store(true, Ordering::Release);
         }
     }
+    fn begin(&self, lane: &str, id: &str, target: &str) -> Result<Arc<AtomicBool>> {
+        let mut jobs = self.0.lock().unwrap();
+        ensure!(!jobs.contains_key(lane), "该工作区已有 Agent 在执行任务");
+        ensure!(
+            !id.is_empty() && id.len() <= 80 && !jobs.values().any(|job| job.id == id),
+            "无效的 Agent 任务编号"
+        );
+        let cancelled = Arc::new(AtomicBool::new(false));
+        jobs.insert(
+            lane.into(),
+            Active {
+                id: id.into(),
+                target: target.into(),
+                cancelled: cancelled.clone(),
+            },
+        );
+        Ok(cancelled)
+    }
+    fn stop(&self, lane: &str, id: &str) -> Result<()> {
+        let jobs = self.0.lock().unwrap();
+        let job = jobs
+            .get(lane)
+            .filter(|j| j.id == id)
+            .context("Agent 任务已经结束或切换")?;
+        job.cancelled.store(true, Ordering::Release);
+        Ok(())
+    }
+}
+
+#[tauri::command]
+pub fn active_agents(state: State<Desktop>) -> Vec<Value> {
+    state
+        .agent
+        .0
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|(lane, a)| json!({"lane":lane,"id":a.id,"target":a.target}))
+        .collect()
 }
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Turn {
+    lane: Option<String>,
+    task_id: String,
+    run_id: Option<String>,
     prompt: String,
+    #[serde(default)]
+    attachments: Vec<attachments::Attachment>,
     model: String,
     target: String,
     api_key: String,
     session_id: Option<String>,
     port: u16,
     edit: bool,
+    #[serde(default)]
+    documents_only: bool,
     control: bool,
+    #[serde(default)]
+    art: bool,
+    #[serde(default)]
+    computer: bool,
 }
 
 #[tauri::command]
-pub fn agent_stop(state: State<Desktop>) {
-    state.agent.stop()
+pub async fn art_status() -> Response<Value> {
+    background(|| Ok(bevy_harness_core::art::available())).await
+}
+
+#[tauri::command]
+pub fn agent_stop(state: State<Desktop>, lane: Option<String>, task_id: String) -> Response<()> {
+    state
+        .agent
+        .stop(lane.as_deref().unwrap_or(""), &task_id)
+        .map_err(crate::message)
 }
 
 #[tauri::command]
@@ -57,19 +124,40 @@ pub async fn agent_turn(
     events: Channel<Value>,
 ) -> Response<Value> {
     let base = app.path().app_local_data_dir().map_err(|e| e.to_string())?;
-    let cancelled = Arc::new(AtomicBool::new(false));
-    let project = {
+    let lane = turn.lane.clone().unwrap_or_default();
+    let (project, cancelled) = {
         let guard = state.project.lock().unwrap();
         let project = guard.clone().ok_or("请先打开项目")?;
-        let mut agent = state.agent.0.lock().unwrap();
-        if agent.is_some() {
-            return Err("已有 Agent 任务在执行".into());
+        if let Some(key) = turn.lane.as_deref() {
+            branches::resolve(&project, key).map_err(crate::message)?;
+        } else {
+            state
+                .runner
+                .verify_port(turn.run_id.as_deref(), turn.port)
+                .map_err(crate::message)?;
         }
-        *agent = Some(cancelled.clone());
-        project
+        let cancelled = state
+            .agent
+            .begin(&lane, &turn.task_id, &turn.target)
+            .map_err(crate::message)?;
+        (project, cancelled)
     };
-    let result = background(move || execute(&project, base, turn, cancelled, events)).await;
-    *state.agent.0.lock().unwrap() = None;
+    let result = background(move || {
+        let copy = turn
+            .lane
+            .as_deref()
+            .map(|key| branches::open(&project, key))
+            .transpose()?;
+        execute(
+            copy.as_ref().unwrap_or(&project),
+            base,
+            turn,
+            cancelled,
+            events,
+        )
+    })
+    .await;
+    state.agent.0.lock().unwrap().remove(&lane);
     result
 }
 
@@ -153,16 +241,27 @@ fn execute(
     events: Channel<Value>,
 ) -> Result<Value> {
     ensure!(
-        !turn.prompt.trim().is_empty() && turn.prompt.len() <= 100_000,
-        "请输入有效的任务内容"
+        (!turn.prompt.trim().is_empty() || !turn.attachments.is_empty())
+            && turn.prompt.len() <= 100_000,
+        "请输入有效的任务内容或添加附件"
     );
     let chatgpt = turn.model == "chatgpt";
     ensure!(
         chatgpt || matches!(turn.model.as_str(), "deepseek-flash" | "deepseek-v4-pro"),
         "模型不可用"
     );
-    ensure!(turn.port != 0, "应用正在启动，请等待 BRP 端口");
+    attachments::validate(&turn.attachments, &turn.model)?;
+    ensure!(
+        turn.lane.is_some() || turn.port != 0,
+        "应用正在启动，请等待 BRP 端口"
+    );
     project.target(&turn.target)?;
+    ensure!(
+        !turn.documents_only || (turn.lane.is_none() && !turn.control && !turn.art),
+        "文档侧栏仅支持主项目文档建议"
+    );
+    ensure!(!turn.art || turn.edit, "导入美术资产需要允许编辑文件");
+    ensure!(!turn.computer || turn.art, "Computer Use 需要允许美术工具");
     let exe = env::current_exe()?;
     let root = runtime_dir()?;
     let node = root.join("node_modules/node-win-x64/bin/node.exe");
@@ -193,13 +292,22 @@ fn execute(
         credentials::resolve_key(&turn.api_key)?
     };
     let input = json!({"project":project.root,"toolchain":project.toolchain,"home":home,"exe":exe,
-        "port":turn.port,"edit":turn.edit,"control":turn.control,"sessionId":turn.session_id,
+        "port":if turn.lane.is_some(){0}else{turn.port},"isolated":turn.lane.is_some(),"edit":turn.edit,"control":turn.control,"sessionId":turn.session_id,
+        "art":turn.art,"computer":turn.computer,"documentsOnly":turn.documents_only,
+        "attachments":turn.attachments,
         "apiKey":api_key,"model":turn.model,"prompt":turn.prompt,"target":turn.target});
+    // The desktop process also owns worker scratch files if a forced stop kills MCP.
+    let scratch = turn.art.then(tempfile::tempdir).transpose()?;
     drop(api_key);
     drop(turn);
     // Only the app's private runtime is executable. No CLI path, profile,
     // credential store or module search path is accepted from the WebView.
     let mut cmd = Command::new(node);
+    if let Some(dir) = &scratch {
+        for key in ["TEMP", "TMP", "TMPDIR"] {
+            cmd.env(key, dir.path());
+        }
+    }
     cmd.arg(bridge)
         .current_dir(root)
         .stdin(Stdio::piped())
@@ -271,4 +379,25 @@ fn execute(
         bail!("{}", message["text"].as_str().unwrap_or("Agent 任务失败"))
     }
     Ok(message)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stop_matches_both_workspace_and_turn() {
+        let agent = Agent::default();
+        let a = agent.begin("alpha", "a", "game").unwrap();
+        let b = agent.begin("beta", "b", "game").unwrap();
+        assert!(agent.begin("alpha", "other", "game").is_err());
+        assert!(agent.begin("gamma", "a", "game").is_err());
+        assert!(agent.stop("alpha", "b").is_err());
+        assert!(!a.load(Ordering::Acquire));
+        agent.stop("alpha", "a").unwrap();
+        assert!(a.load(Ordering::Acquire));
+        assert!(!b.load(Ordering::Acquire));
+        agent.shutdown();
+        assert!(b.load(Ordering::Acquire));
+    }
 }

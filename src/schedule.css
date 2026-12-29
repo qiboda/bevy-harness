@@ -1,0 +1,177 @@
+.schedulePlot,
+.nodeInspector {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.schedules select {
+  width: clamp(168px, 19vw, 330px);
+  height: 37px;
+  font: 14px var(--mono);
+}
+.graphBar {
+  gap: 16px;
+}
+.scheduleBody {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(250px, 24vw, 365px);
+  grid-template-rows: minmax(0, 1fr);
+}
+.schedulePlot {
+  background: #12171d;
+  position: relative;
+}
+.scheduleViewport {
+  flex: 1;
+  position: relative;
+  overflow: clip;
+  touch-action: none;
+  cursor: grab;
+  background: radial-gradient(#28323d 0.9px, transparent 1px) 50% 50% / 20px 20px;
+  display: grid;
+  place-items: center;
+}
+.scheduleViewport:active {
+  cursor: grabbing;
+}
+.scheduleWorld,
+.scheduleLines,
+.scheduleNode {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform-origin: 0 0;
+}
+.scheduleLines {
+  overflow: visible;
+}
+.scheduleNode {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 0 12px;
+  align-items: start;
+  background: #1d2a2b;
+  border: 1px solid #457a69;
+  color: var(--text);
+  box-shadow: 0 2px 8px #0002;
+}
+.scheduleNode small {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--mint);
+  font-size: 11px;
+}
+.scheduleNode small svg {
+  width: 13px;
+  height: 13px;
+}
+.scheduleNode b {
+  max-width: 100%;
+  font: 600 13px var(--mono);
+}
+.scheduleNode.isSet {
+  background: #1f2736;
+  border-color: #485d80;
+}
+.scheduleNode.isSet small,
+.setColor {
+  color: #8fbff6;
+}
+.scheduleNode:hover {
+  border-color: #e4edf4;
+}
+.scheduleNode[aria-pressed='true'] {
+  background: #223f38;
+  border-color: var(--mint);
+  box-shadow: 0 0 0 3px #71e7b82c;
+}
+.scheduleNode.isSet[aria-pressed='true'] {
+  background: #263c58;
+  border-color: #90beff;
+  box-shadow: 0 0 0 3px #90beff30;
+}
+.graphControls {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  padding: 3px;
+  gap: 2px;
+  border: 1px solid #353d46;
+  border-radius: 8px;
+  background: #1a2029f2;
+}
+.graphControls small {
+  min-width: 41px;
+  text-align: center;
+  font-family: var(--mono);
+}
+.scheduleLegend {
+  flex-wrap: wrap;
+  gap: 5px 13px;
+  border-top: 1px solid var(--edge);
+  padding: 10px 14px;
+  background: var(--surface);
+}
+.scheduleLegend i {
+  display: inline-block;
+  width: 18px;
+  border-width: 2px 0 0;
+  margin-right: 6px;
+  vertical-align: middle;
+}
+.nodeInspector {
+  border-left: 1px solid var(--edge);
+  padding: 14px 0;
+}
+.nodeInspector .search {
+  margin: 0 14px 12px;
+  flex: none;
+}
+.nodeInspector .scroll {
+  padding: 0 15px;
+}
+.nodeInspector .nodeName {
+  display: block;
+  padding: 6px 0;
+  line-height: 1.7;
+}
+.nodeInspector details code {
+  display: block;
+  font-size: 12px;
+  margin: 6px 0;
+  color: var(--sub);
+}
+.nodeResult {
+  font-size: 13px;
+  padding: 7px 5px;
+  width: 100%;
+  justify-content: start;
+  text-align: left;
+  color: var(--sub);
+}
+.nodeResult:hover {
+  background: var(--soft);
+}
+.nodeResult svg {
+  width: 14px;
+  height: 14px;
+}
+.nodeResult svg:not(.setColor, .accent) {
+  color: var(--muted);
+}
+.nodeResult small {
+  font-size: 11px;
+}
+@media (max-width: 1060px) {
+  .graphHint {
+    display: none;
+  }
+  .scheduleLegend {
+    gap: 5px 8px;
+  }
+}

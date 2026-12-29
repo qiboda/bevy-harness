@@ -5,7 +5,6 @@
   padding: clamp(18px, 2.3vw, 38px);
   gap: 16px;
 }
-.ecs,
 .history,
 .recordDetail {
   display: flex;
@@ -71,16 +70,37 @@ summary code {
   color: var(--mint);
   min-width: 126px;
 }
+.ecs {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: auto minmax(0, 1fr);
+}
 .ecs .heading {
   margin: 0;
 }
-.ecs > div.row input {
-  min-width: 250px;
+.ecs h1,
+.ecs .heading .segment {
+  flex: none;
+}
+.ecsContent {
+  grid-column: 1 / -1;
+  min-height: 0;
+  min-width: 0;
+}
+.ecsContent:not(.scroll) {
+  display: flex;
+  flex-direction: column;
+  gap: inherit;
+}
+.ecsContent > div.row input {
+  width: clamp(260px, 34vw, 530px);
   height: 37px;
+  font: 13px var(--mono);
 }
 .explorer {
   display: grid;
-  grid-template-columns: minmax(195px, 30%) 1fr;
+  grid-template-columns: minmax(260px, 30%) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
   flex: 1;
   min-height: 0;
 }
@@ -94,6 +114,169 @@ summary code {
 }
 .entities .search {
   flex-shrink: 0;
+  margin: 7px 5px 10px;
+}
+.treeHeading {
+  gap: 3px;
+  padding: 0 3px 0 9px;
+}
+.treeHeading h2 {
+  margin-right: 6px;
+  font-size: 14px;
+}
+.treeHeading .icon {
+  width: 26px;
+  height: 26px;
+}
+.entities svg {
+  width: 15px;
+  height: 15px;
+}
+.legacyKinds {
+  padding: 0 8px 8px;
+}
+.entityGroup {
+  display: flex;
+  width: 100%;
+  height: 34px;
+  padding: 0 8px;
+  margin: 2px 0;
+  gap: 7px;
+  font-size: 13px;
+  font-weight: 550;
+  color: var(--text);
+  background: #ffffff05;
+}
+.entityGroup:hover {
+  background: var(--soft);
+}
+.entityGroup svg:first-child {
+  color: var(--muted);
+}
+.entityGroup[aria-expanded='true'] svg + svg {
+  color: var(--mint);
+}
+.entityGroup small {
+  text-align: left;
+  font-weight: 400;
+}
+.entityGroup .count {
+  font-weight: 400;
+}
+.entityRow {
+  font-size: 13px;
+  height: 30px;
+  gap: 0;
+  padding: 0 9px 0 3px;
+}
+.entityRow .grow {
+  padding: 0 6px 0 2px;
+}
+.treeGuides {
+  height: 100%;
+  flex: none;
+  max-width: 45%;
+  background: repeating-linear-gradient(
+    90deg,
+    transparent 0 11px,
+    #3b4651 11px 12px,
+    transparent 12px 16px
+  );
+}
+.disclosure {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 5px;
+}
+.disclosure:not(.leaf):hover {
+  background: #ffffff14;
+}
+.leaf::before {
+  content: '';
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0.55;
+}
+.entityRow.ancestor {
+  color: var(--muted);
+}
+.entityRow mark {
+  background: #f3c27426;
+  color: #ffd797;
+  border-radius: 2px;
+}
+.entities .scroll p {
+  padding: 16px 0;
+}
+.entityPath {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  color: var(--sub);
+  font-size: 12px;
+}
+.entityPath button {
+  color: var(--muted);
+  gap: 5px;
+  max-width: 100%;
+}
+.entityPath svg {
+  width: 12px;
+  height: 12px;
+}
+.entityPath button:hover {
+  color: var(--mint);
+}
+.relations .scroll {
+  max-height: 155px;
+  padding: 3px 0 0 21px;
+}
+.relation {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 12px;
+  margin-bottom: 6px;
+  font-size: 12px;
+}
+.relation > span {
+  gap: 5px;
+  white-space: nowrap;
+  color: var(--sub);
+  max-width: 100%;
+}
+.relation svg {
+  width: 14px;
+  height: 14px;
+  color: var(--mint);
+}
+.relation .lucide-arrow-down-left {
+  color: #ac9bfc;
+}
+.relationLinks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  min-width: 0;
+  flex: 1 1 180px;
+}
+.relationLinks button {
+  background: var(--soft);
+  padding: 4px 6px 4px 10px;
+  color: var(--text);
+  max-width: 100%;
+}
+.relationLinks button:hover:not(:disabled) {
+  background: #305146;
+}
+.relationLinks code {
+  user-select: none;
 }
 .vectors {
   display: grid;
@@ -145,16 +328,6 @@ summary code {
     gap: 4px;
   }
 }
-.entities .scroll {
-  padding-top: 10px;
-}
-.entities button {
-  font-size: 13px;
-  padding: 0 9px;
-}
-.entities svg {
-  width: 14px;
-}
 .inspect {
   padding: 16px 21px;
 }
@@ -162,7 +335,7 @@ summary code {
   font-size: 12px;
   color: var(--muted);
 }
-.inspect > div:first-child {
+.inspect > div {
   margin-bottom: 10px;
 }
 .inspect details pre {
@@ -543,12 +716,6 @@ dialog textarea:disabled {
   width: 100%;
   max-width: 1260px;
   margin: auto;
-}
-.explorer {
-  grid-template-columns: minmax(220px, 28%) minmax(0, 1fr);
-}
-.entities button.selected {
-  color: var(--mint);
 }
 .inspect h2 {
   max-width: 60%;

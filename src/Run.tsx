@@ -1,6 +1,7 @@
-import { useState, useEffect } from 'react'
+import { lazy, Suspense, useState, useEffect } from 'react'
 import {
   Play,
+  Puzzle,
   Square,
   ChevronRight,
   SlidersHorizontal,
@@ -11,7 +12,6 @@ import {
   ChevronDown,
   Settings2,
   Terminal,
-  ArrowRight,
 } from 'lucide-react'
 import {
   type Project,
@@ -27,14 +27,20 @@ import {
   taskSpec,
 } from './types'
 import { CopyButton, Busy, Modal } from './ui'
-import { Source } from './Source'
+import type { SourceBrowser } from './useSourceBrowser'
 import { Console } from './Console'
+import { action, copy, useContextMenu } from './ContextMenu'
+
+const Source = lazy(() => import('./Source').then((module) => ({ default: module.Source })))
 
 type Props = {
   p: Project
+  sourceBrowser: SourceBrowser
+  searchFiles: () => void
   t: Target
   spec: Spec
   setSpec: (s: Spec) => void
+  presets?: () => void
   run: () => void
   stop: () => void
   busy: boolean
@@ -44,7 +50,6 @@ type Props = {
   toggle: () => void
   starting: boolean
   inspect?: () => void
-  openLogs: () => void
   history: () => void
 }
 
@@ -63,9 +68,12 @@ function unavailable(mode: Mode, t: Target) {
 
 export function Run({
   p,
+  sourceBrowser,
+  searchFiles,
   t,
   spec,
   setSpec,
+  presets,
   run,
   stop,
   busy,
@@ -76,8 +84,8 @@ export function Run({
   inspect,
   history,
   last,
-  openLogs,
 }: Props) {
+  const menu = useContextMenu()
   const [cmd, setCmd] = useState('')
   const [err, setErr] = useState('')
   const [config, setConfig] = useState(false)
@@ -102,6 +110,9 @@ export function Run({
   useEffect(() => {
     setMax(null)
   }, [t.key, report?.summary.id])
+  useEffect(() => {
+    setMax((current) => (current === 'logs' ? null : current))
+  }, [sourceBrowser.history.current])
   const count = [
     spec.features.length,
     spec.mode !== 'check' && spec.args.length,
@@ -109,34 +120,58 @@ export function Run({
     spec.log !== 'info',
     spec.symbols && !spec.release,
   ].filter(Boolean).length
+  const configMenu = (e: React.MouseEvent) =>
+    menu(e, '运行配置 · ' + t.name, [
+      copy('复制 Cargo 命令', cmd, Terminal),
+      !starting && action(Settings2, '更多参数', () => setConfig(true)),
+      cmd &&
+        !starting &&
+        action(Play, running ? '再启动一个实例' : '开始' + modes[spec.mode], run, 'F5'),
+    ])
   return (
     <div
       className={'workspace' + (report ? ' hasReport' : '') + (max ? ' zoom-' + max : '')}
       onKeyDown={(e) => {
-        if (e.key === 'Escape' && !config) setMax(null)
+        if (e.key === 'Escape' && !e.defaultPrevented && !config) setMax(null)
       }}
     >
       <div className="upper">
-        <Source
-          key={t.key}
-          {...{ t, starred, toggle }}
-          max={max === 'source'}
-          zoom={() => setMax(max ? null : 'source')}
-        />
-        <section className="panel launchPanel">
+        <Suspense
+          fallback={
+            <section className="panel sourcePane">
+              <div className="sourceMessage">
+                <Busy />
+              </div>
+            </section>
+          }
+        >
+          <Source
+            key={JSON.stringify([t.key, sourceBrowser.history.current.path])}
+            {...{ t, spec, starred, toggle, sourceBrowser, searchFiles }}
+            root={p.root}
+            max={max === 'source'}
+            zoom={() => setMax(max ? null : 'source')}
+          />
+        </Suspense>
+        <section className="panel launchPanel" onContextMenu={configMenu}>
           <div className="toolbar row">
             <SlidersHorizontal />
             <h2 className="grow">运行配置</h2>
+            {presets && (
+              <button className="icon" title="插件预设" disabled={starting} onClick={presets}>
+                <Puzzle />
+              </button>
+            )}
             <button
               className="icon"
               title="恢复目标默认参数"
-              disabled={running || starting}
+              disabled={starting}
               onClick={() => setSpec(initial(t))}
             >
               <RotateCcw />
             </button>
           </div>
-          <fieldset className="scroll options" disabled={running || starting}>
+          <fieldset className="scroll options" disabled={starting}>
             <div className="optionLabel">任务类型</div>
             <div className="actionGrid" role="group" aria-label="任务类型">
               {actions.map(([m, Icon, hint]) => (
@@ -196,13 +231,68 @@ export function Run({
                     type="checkbox"
                     role="switch"
                     checked={spec.autoBrp !== false}
-                    onChange={(e) => setSpec({ ...spec, autoBrp: e.target.checked })}
+                    onChange={(e) =>
+                      setSpec({
+                        ...spec,
+                        autoBrp: e.target.checked,
+                        ...(!e.target.checked && { headless: false, capture: false }),
+                      })
+                    }
                   />
                 ) : (
                   <small>手动接入</small>
                 )}
               </label>
             )}
+            {scene && t.harness && spec.autoBrp !== false && (
+              <>
+                <label
+                  className="row option"
+                  title="不创建系统窗口，仍需 GPU。仅支持带 bevy_harness_visual 的引擎。"
+                >
+                  <span className="grow">离屏运行 · Headless</span>
+                  {t.visual ? (
+                    <input
+                      type="checkbox"
+                      className="switch"
+                      role="switch"
+                      checked={!!spec.headless}
+                      onChange={(e) => setSpec({ ...spec, headless: e.target.checked })}
+                    />
+                  ) : (
+                    <small>引擎不支持</small>
+                  )}
+                </label>
+                {spec.mode === 'frame' && t.visual && (
+                  <label className="row option" title="在退出帧请求截图，等 PNG 写入完成再退出">
+                    <span className="grow">保存退出帧截图</span>
+                    <input
+                      type="checkbox"
+                      className="switch"
+                      role="switch"
+                      checked={!!spec.capture}
+                      onChange={(e) => setSpec({ ...spec, capture: e.target.checked })}
+                    />
+                  </label>
+                )}
+              </>
+            )}
+            {scene && (t.trace || spec.perfetto) && (
+              <label
+                className="row option"
+                title="通过 trace_chrome 采集，结束后从控制台或历史查看。建议用帧测试限制采集量。"
+              >
+                <span className="grow">性能采集 · Perfetto</span>
+                <input
+                  type="checkbox"
+                  className="switch"
+                  role="switch"
+                  checked={!!spec.perfetto}
+                  onChange={(e) => setSpec({ ...spec, perfetto: e.target.checked })}
+                />
+              </label>
+            )}
+            {scene && spec.perfetto && <small>建议用帧测试限制写盘量，最多归档前 256 MiB。</small>}
             <button className="row moreOptions" onClick={() => setConfig(true)}>
               <Settings2 />
               <span className="grow">更多参数</span>
@@ -212,33 +302,30 @@ export function Run({
             {spec.mode === 'check' && !!spec.args.length && <small>检查时将忽略程序参数</small>}
           </fieldset>
           <div className="launchAction">
-            {running ? (
-              <button className="danger" onClick={stop}>
-                <Square fill="currentColor" />
-                停止<kbd>F6</kbd>
-              </button>
-            ) : busy ? (
-              <button className="secondary" onClick={openLogs}>
-                查看运行中的任务
-                <ArrowRight />
-              </button>
-            ) : (
+            <div className="row multiLaunch">
               <button className="primary" disabled={!cmd || starting} onClick={run}>
                 {starting ? <Busy /> : <Play fill="currentColor" />}
-                {modes[spec.mode]}
+                {running ? '再启动' : modes[spec.mode]}
                 <kbd>F5</kbd>
               </button>
-            )}
+              {running && (
+                <button className="danger" onClick={stop} title="仅停止当前实例 (F6)">
+                  <Square fill="currentColor" />
+                  停止
+                </button>
+              )}
+            </div>
           </div>
         </section>
       </div>
       <Console
         key={t.key}
+        openSource={sourceBrowser.navigate}
         {...{ p, t, report, inspect, history, last }}
         max={max === 'logs'}
         zoom={() => setMax(max ? null : 'logs')}
       >
-        <div className="command row">
+        <div className="command row" onContextMenu={configMenu}>
           <Terminal />
           {err ? (
             <span role="alert" className="red grow">

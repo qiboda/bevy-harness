@@ -153,38 +153,6 @@
   left: 0;
   background: #12161b;
 }
-.hljs-comment,
-.hljs-quote {
-  color: #829c94;
-  font-style: italic;
-}
-.hljs-keyword,
-.hljs-meta {
-  color: #ccabfc;
-}
-.hljs-built_in,
-.hljs-type,
-.hljs-title.class_ {
-  color: #f0c38b;
-}
-.hljs-title,
-.hljs-function,
-.hljs-variable.language_ {
-  color: #83c5ff;
-}
-.hljs-string,
-.hljs-char {
-  color: #9bd6a1;
-}
-.hljs-number,
-.hljs-literal,
-.hljs-symbol {
-  color: #f6a398;
-}
-.hljs-attr,
-.hljs-attribute {
-  color: #65dcbb;
-}
 .launchPanel .toolbar {
   min-height: 53px;
   padding: 0 13px 0 19px;

@@ -2,6 +2,7 @@ import { useState, type RefObject } from 'react'
 import { MessageSquare, SquarePen, Search, X, Ellipsis, Pencil, Trash2, Check } from 'lucide-react'
 import { invoke } from './types'
 import { Busy, Modal } from './ui'
+import { action, copy, useContextMenu } from './ContextMenu'
 
 export type Conversation = { id: string; title: string; updated: number }
 const group = (ms: number) => {
@@ -16,6 +17,7 @@ const group = (ms: number) => {
   return date.getFullYear() + ' 年 ' + (date.getMonth() + 1) + ' 月'
 }
 export function Conversations({
+  lane,
   items,
   active,
   locked,
@@ -24,6 +26,7 @@ export function Conversations({
   rename,
   remove,
 }: {
+  lane?: string
   items: Conversation[]
   active?: string
   locked: boolean
@@ -32,12 +35,19 @@ export function Conversations({
   rename: (id: string, title: string) => void
   remove: (id: string) => void
 }) {
+  const menu = useContextMenu()
   const [query, search] = useState('')
   const [editing, edit] = useState<Conversation>()
   const [deleting, confirm] = useState(false)
   const [title, setTitle] = useState('')
   const [pending, wait] = useState(false)
   const [error, fail] = useState('')
+  const manage = (s: Conversation) => {
+    fail('')
+    edit(s)
+    setTitle(s.title)
+    confirm(false)
+  }
   const visible = items.filter((s) => s.title.toLowerCase().includes(query.trim().toLowerCase()))
   const save = async () => {
     if (!editing || pending || locked) return
@@ -45,10 +55,10 @@ export function Conversations({
     fail('')
     try {
       if (deleting) {
-        await invoke('delete_agent_session', { id: editing.id })
+        await invoke('delete_agent_session', { id: editing.id, lane })
         remove(editing.id)
       } else {
-        await invoke('rename_agent_session', { id: editing.id, title: title.trim() })
+        await invoke('rename_agent_session', { id: editing.id, title: title.trim(), lane })
         rename(editing.id, title.trim())
       }
       edit(undefined)
@@ -96,7 +106,16 @@ export function Conversations({
             {(!i || group(s.updated) !== group(visible[i - 1].updated)) && (
               <div className="caption">{group(s.updated)}</div>
             )}
-            <div className={'target thread ' + (active === s.id ? 'selected' : '')}>
+            <div
+              className={'target thread ' + (active === s.id ? 'selected' : '')}
+              onContextMenu={(e) =>
+                menu(e, s.title, [
+                  !locked && active !== s.id && action(MessageSquare, '打开对话', () => select(s.id)),
+                  copy('复制对话标题', s.title),
+                  !locked && action(Pencil, '管理对话', () => manage(s)),
+                ])
+              }
+            >
               <button
                 className="grow"
                 aria-current={active === s.id ? 'page' : undefined}
@@ -118,12 +137,7 @@ export function Conversations({
                 disabled={locked}
                 title="管理对话"
                 aria-label={'管理对话 ' + s.title}
-                onClick={() => {
-                  fail('')
-                  edit(s)
-                  setTitle(s.title)
-                  confirm(false)
-                }}
+                onClick={() => manage(s)}
               >
                 <Ellipsis />
               </button>

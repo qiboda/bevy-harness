@@ -1,5 +1,15 @@
 import { useState, useEffect } from 'react'
-import { Bot, RefreshCw, History, Search, RotateCcw, X, TerminalSquare, ListFilter } from 'lucide-react'
+import {
+  Bot,
+  Camera,
+  RefreshCw,
+  History,
+  Search,
+  RotateCcw,
+  X,
+  TerminalSquare,
+  ListFilter,
+} from 'lucide-react'
 import {
   type Environment,
   type Project,
@@ -13,6 +23,8 @@ import {
   modes,
 } from './types'
 import { CopyButton, Busy } from './ui'
+import { TraceButton } from './Perfetto'
+import { action, copy, useContextMenu } from './ContextMenu'
 
 const descriptions = [
   '搜索项目、Git 版本与 Cargo 目标',
@@ -22,6 +34,9 @@ const descriptions = [
   '停止本次代理会话启动的进程',
   '读取桌面和代理的历史结果',
   '查询 BRP、ECS 组件和诊断信息',
+  '获取游戏画面、读取历史截图或比较基准图',
+  '列出已批准的视觉基准或按原配置执行回归测试',
+  '查询实体层级、组件、Resource、调度依赖、碰撞体、摄像机、光源和游戏状态',
 ]
 export function Tools({
   env,
@@ -42,8 +57,7 @@ export function Tools({
     p.root,
     '--toolchain',
     p.toolchain,
-    '--port',
-    String(port),
+    ...(port ? ['--port', String(port)] : ['--isolated']),
     ...(control ? ['--control'] : []),
   ]
   const config = toml
@@ -80,7 +94,7 @@ export function Tools({
         <pre>{config}</pre>
         <label className="row">
           <input type="checkbox" checked={control} onChange={(e) => set(e.target.checked)} />
-          允许代理修改组件和模拟输入
+          允许代理修改组件、创建和删除实体、暂停、单步和模拟输入
         </label>
         <small>
           {control ? env.controls.join(' · ') : '默认只读访问 BRP，可在桌面端手动编辑组件。'}
@@ -110,9 +124,22 @@ type RecordsProps = {
   selected: Target
   current: boolean
   restore: (spec: Spec) => void
+  view: (id: string) => void
+  approve: (summary: Summary) => void
 }
 
-export function Records({ items, error, busy, load, selected, current, restore }: RecordsProps) {
+export function Records({
+  items,
+  error,
+  busy,
+  load,
+  selected,
+  current,
+  restore,
+  view,
+  approve,
+}: RecordsProps) {
+  const menu = useContextMenu()
   const [term, search] = useState('')
   const [onlyTarget, filter] = useState(current)
   const [state, setState] = useState('')
@@ -123,7 +150,7 @@ export function Records({ items, error, busy, load, selected, current, restore }
     (s) =>
       (!onlyTarget || s.spec.target === selected.key) &&
       (!state || s.state === state) &&
-      [s.spec.target, s.origin, modes[s.spec.mode]].some((x) =>
+      [s.spec.target, s.origin, modes[s.spec.mode], s.spec.perfetto ? 'Perfetto' : ''].some((x) =>
         x.toLowerCase().includes(term.trim().toLowerCase()),
       ),
   )
@@ -148,8 +175,27 @@ export function Records({ items, error, busy, load, selected, current, restore }
     log && log.summary.id === result?.id
       ? [log.summary.command, ...log.lines.map((l) => l.text)].join('\n')
       : ''
+  const recordMenu = (e: React.MouseEvent, item: Summary) =>
+    menu(
+      e,
+      item.spec.target,
+      [
+        item !== result && action(TerminalSquare, '查看运行日志', () => select(item.id)),
+        item.screenshot && action(Camera, '查看截图', () => view(item.id)),
+        action(RotateCcw, '恢复运行参数', () => restore(item.spec)),
+      ],
+      [copy('复制 Cargo 命令', item.command), item === result && copy('复制运行日志', text)],
+    )
   return (
-    <section className="page history">
+    <section
+      className="page history"
+      onContextMenu={(e) =>
+        menu(e, '运行历史', [
+          !busy && action(RefreshCw, '刷新历史', load),
+          action(ListFilter, onlyTarget ? '显示所有目标' : '仅看当前目标', () => filter(!onlyTarget)),
+        ])
+      }
+    >
       <div className="heading">
         <h1>运行历史</h1>
         <small>当前工作区最近 40 次已结束的任务</small>
@@ -232,6 +278,7 @@ export function Records({ items, error, busy, load, selected, current, restore }
                 key={s.id}
                 aria-current={s.id === result.id}
                 className="record"
+                onContextMenu={(e) => recordMenu(e, s)}
                 onClick={() => select(s.id)}
               >
                 <span className="row">
@@ -239,6 +286,7 @@ export function Records({ items, error, busy, load, selected, current, restore }
                   <b className="grow ellipsis" title={s.spec.target}>
                     {s.spec.target.split('/').pop()}
                   </b>
+                  {s.trace && <small className="accent">Perfetto</small>}
                   <small className={s.state}>{states[s.state]}</small>
                 </span>
                 <small className="row">
@@ -258,12 +306,25 @@ export function Records({ items, error, busy, load, selected, current, restore }
               </button>
             ))}
           </div>
-          <div className="recordDetail">
+          <div className="recordDetail" onContextMenu={(e) => recordMenu(e, result)}>
             <div className="recordInfo">
               <div className="row">
                 <h2 title={result.spec.target} className="grow ellipsis">
                   {result.spec.target}
                 </h2>
+                {result.screenshot && (
+                  <button className="secondary" onClick={() => view(result.id)}>
+                    查看截图
+                  </button>
+                )}
+                {result.state === 'success' &&
+                  result.spec.capture &&
+                  result.screenshot &&
+                  !result.screenshot.solid && (
+                    <button className="secondary" onClick={() => approve(result)}>
+                      设为基准
+                    </button>
+                  )}
                 <button className="primary" onClick={() => restore(result.spec)}>
                   <RotateCcw />
                   恢复运行参数
@@ -274,12 +335,22 @@ export function Records({ items, error, busy, load, selected, current, restore }
                 <span>
                   {modes[result.spec.mode]}
                   {result.spec.mode === 'frame' && ' · ' + (result.spec.frames ?? 120) + ' 帧'}
+                  {result.spec.headless && ' · 离屏'}
                 </span>
                 <span>{result.spec.release ? 'Release' : 'Debug'}</span>
                 <code>{elapsed(result.duration)}</code>
                 <code>exit {result.code ?? '—'}</code>
                 <small>{new Date(result.started).toLocaleString('zh-CN', { hour12: false })}</small>
               </div>
+              {result.spec.perfetto && <TraceButton key={result.id} run={result} details />}
+              {result.regression && (
+                <small className={result.state}>
+                  {result.regression.name} ·{' '}
+                  {result.regression.reason ??
+                    '差异 ' + result.regression.comparison?.changedPercent.toFixed(4) + '%'}{' '}
+                  · 允许 {result.regression.maxChangedPercent}%
+                </small>
+              )}
             </div>
             <div className="toolbar row">
               <TerminalSquare />

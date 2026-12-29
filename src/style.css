@@ -196,6 +196,7 @@ summary {
 .red,
 .error,
 .failed,
+.regression,
 .timeout {
   color: #ff928f !important;
 }
@@ -217,7 +218,7 @@ summary {
 .icon:hover:not(:disabled),
 .target:hover,
 .group:hover,
-.entities button:hover,
+.entityRow:hover,
 .popover button:hover {
   background: #ffffff0d;
 }
@@ -447,6 +448,7 @@ header > .icon svg {
   z-index: 5;
   left: 0;
   min-width: 264px;
+  max-height: calc(100vh - 72px);
   top: calc(100% + 8px);
   background: #222831;
   border: 1px solid #3b424d;
@@ -460,8 +462,9 @@ header > .icon svg {
   color: var(--muted);
   padding: 10px;
 }
-.popover code {
+.projectFolder {
   border-bottom: 1px solid var(--edge);
+  padding-bottom: 5px;
   margin-bottom: 5px;
 }
 .popover button {
@@ -635,7 +638,7 @@ aside {
 }
 .target,
 .group,
-.entities button {
+.entityRow {
   height: 35px;
   display: flex;
   align-items: center;
@@ -651,7 +654,7 @@ aside {
 }
 .target .grow,
 .group,
-.entities button {
+.entityRow {
   justify-content: flex-start;
   text-align: left;
   height: 35px;
@@ -695,7 +698,7 @@ aside {
   outline-offset: -1px;
 }
 .group,
-.entities button {
+.entityRow {
   width: 100%;
   padding-left: 6px;
 }
@@ -857,7 +860,15 @@ footer .row:has(.lucide-package) {
     gap: 13px;
   }
 }
-@media (max-height: 740px) {
+@media (max-height: 800px) {
+  nav {
+    gap: 4px;
+    padding-top: 8px;
+  }
+  nav button {
+    height: min(52px, calc((100vh - 138px) / 10));
+    min-height: 44px;
+  }
   header {
     height: 49px;
   }

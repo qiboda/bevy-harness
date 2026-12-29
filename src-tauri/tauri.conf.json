@@ -17,12 +17,13 @@
         "height": 880,
         "minWidth": 940,
         "minHeight": 640,
+        "dragDropEnabled": false,
         "center": true,
         "backgroundColor": "#111316"
       }
     ],
     "security": {
-      "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost; img-src 'self' data:; style-src 'self' 'unsafe-inline'"
+      "csp": "default-src 'self'; frame-src https://ui.perfetto.dev; connect-src ipc: http://ipc.localhost blob: data:; img-src 'self' data: blob:; media-src blob:; style-src 'self' 'unsafe-inline'"
     }
   },
   "bundle": {

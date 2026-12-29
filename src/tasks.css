@@ -1,0 +1,252 @@
+.taskCount,
+.agentTabs button[aria-pressed='true'] {
+  background: #62dfa51a;
+  color: var(--mint);
+}
+.taskCount {
+  padding: 0 10px;
+  height: 32px;
+  gap: 6px;
+}
+nav {
+  overflow-y: auto;
+  min-height: 0;
+}
+nav button {
+  flex: none;
+}
+.multiLaunch {
+  gap: 8px;
+}
+.launchAction .multiLaunch .primary {
+  flex: 1;
+  min-width: 0;
+  width: auto;
+  padding-inline: 6px;
+}
+.launchAction .multiLaunch .danger {
+  max-width: 80px;
+  padding: 0 7px;
+}
+.multiLaunch:has(.danger) kbd {
+  display: none;
+}
+.taskGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+  gap: 24px;
+}
+.listHeading {
+  gap: 10px;
+  min-height: 42px;
+  margin-bottom: 8px;
+}
+.listHeading > svg {
+  color: var(--mint);
+}
+.listHeading button,
+.agentBar .secondary {
+  height: 32px;
+  padding: 0 11px;
+  font-size: 13px;
+}
+.taskRow {
+  padding: 12px 16px;
+  font-size: 13px;
+}
+.taskRow + .taskRow,
+.taskPlaceholder + .taskRow {
+  border-top: 1px solid var(--edge);
+}
+.taskRow .row {
+  gap: 8px;
+  min-height: 25px;
+}
+.taskRow .icon {
+  width: 27px;
+  height: 27px;
+  flex: none;
+}
+.taskRow .icon svg,
+.listHeading button svg {
+  width: 15px;
+  height: 15px;
+}
+.taskRow .muted,
+.taskRow code,
+.taskGrid p {
+  font-size: 12px;
+}
+.taskRow .nameLink {
+  text-align: left;
+  display: block;
+  font-weight: 600;
+  color: var(--mint);
+  padding: 0;
+}
+.taskRow .link,
+.queueHint .link {
+  color: var(--mint);
+  font-size: 12px;
+}
+.selectedTask {
+  box-shadow: inset 3px 0 var(--mint);
+  background: #6be9b60a;
+}
+.taskPlaceholder {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 9px;
+  padding: 28px 20px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--muted);
+}
+.taskPlaceholder b {
+  color: var(--sub);
+}
+.taskPlaceholder span {
+  max-width: 340px;
+  line-height: 1.6;
+}
+.taskPlaceholder > svg {
+  width: 25px;
+  height: 25px;
+  margin-bottom: 5px;
+}
+.queueHint {
+  gap: 10px;
+  font-size: 13px;
+  margin-bottom: 12px;
+}
+.taskGrid p {
+  margin-top: 12px;
+  line-height: 1.65;
+}
+.baselineForm {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  max-height: 68vh;
+  overflow: auto;
+  padding: 4px;
+}
+.baselineForm label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 15px;
+  font-size: 13px;
+}
+.baselineForm input {
+  width: 62%;
+}
+.baselineForm img {
+  object-fit: contain;
+  max-height: 30vh;
+  min-height: 116px;
+  background: #12161a;
+  border-radius: 7px;
+}
+.baselineForm code,
+.baselineForm select {
+  overflow-wrap: anywhere;
+  font-size: 12px;
+  max-width: 100%;
+}
+.baselineForm p,
+.baselineForm small {
+  line-height: 1.65;
+  margin: 0;
+}
+.agentWorkspaces {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+}
+.agentBar {
+  height: 49px;
+  flex: none;
+  padding: 0 15px;
+  border-bottom: 1px solid var(--edge);
+  gap: 8px;
+}
+.agentBar > svg {
+  color: var(--mint);
+}
+.agentTabs {
+  gap: 4px;
+  min-width: 0;
+  flex-shrink: 1;
+  max-width: 54%;
+  overflow-x: auto;
+}
+.agentTabs button {
+  flex: none;
+  gap: 6px;
+  font-size: 13px;
+  padding: 7px 12px;
+  color: var(--sub);
+}
+.agentTabs button:hover {
+  background: #ffffff10;
+}
+.agentTabs button svg {
+  width: 14px;
+  height: 14px;
+}
+@media (max-width: 1120px) {
+  .taskGrid {
+    gap: 14px;
+  }
+  .listHeading small {
+    display: none;
+  }
+  .taskRow {
+    padding: 10px;
+  }
+  .taskRow .row {
+    gap: 5px;
+  }
+  .agentBar small {
+    max-width: 130px;
+  }
+  .taskCount {
+    padding: 0 6px;
+  }
+}
+@media (max-height: 700px) {
+  .agentWorkspaces .agentIntro {
+    min-height: 0;
+    padding: 8px 0;
+  }
+  .agentWorkspaces .agentIntro > svg {
+    display: none;
+  }
+}
+
+.runningAgents {
+  margin-bottom: 12px;
+}
+.runningAgents button {
+  height: 28px;
+  font-size: 12px;
+}
+.runningAgents button svg {
+  width: 12px;
+}
+.copyResults pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.copyResults select {
+  flex: none;
+}
+.copyResults summary {
+  cursor: pointer;
+}

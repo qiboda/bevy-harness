@@ -1,0 +1,62 @@
+.artPrograms {
+  display: flex;
+  gap: 10px;
+}
+.artPrograms span {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  padding: 10px;
+  border-radius: 8px;
+  background: var(--bg);
+}
+.artPrograms small {
+  margin: 0 0 0 auto;
+}
+dialog .artOptions small {
+  margin-top: 0;
+  overflow-wrap: anywhere;
+}
+dialog .artOptions label + small {
+  margin: -10px 0 0 30px;
+}
+.artOptions svg {
+  color: var(--muted);
+}
+.artOptions .primary svg {
+  color: inherit;
+}
+.artOptions label:has(:disabled) {
+  opacity: 0.55;
+}
+.composer .artButton {
+  font-size: 13px;
+  padding: 4px 7px;
+  color: var(--sub);
+  gap: 5px;
+}
+.composer .artButton:hover,
+.composer .artButton[aria-pressed='true'] {
+  background: var(--soft);
+}
+.composer .artButton[aria-pressed='true'] {
+  color: var(--mint);
+}
+.artButton svg {
+  width: 15px;
+  height: 15px;
+}
+.composer .artPrompt {
+  font-size: 12px;
+  color: var(--mint);
+  padding: 5px 0;
+}
+@media (max-width: 1100px) {
+  .composer .artButton {
+    font-size: 12px;
+  }
+  .composer .permissionRow label {
+    margin-right: 0;
+  }
+}

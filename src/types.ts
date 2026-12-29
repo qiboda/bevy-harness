@@ -176,10 +176,17 @@ export const initial = (t: Target): Spec => ({
   symbols: false,
 })
 // Keep the user's arguments for run/test, but never pass them to cargo check.
-export const taskSpec = (s: Spec): Spec => (s.mode === 'check' ? { ...s, args: [] } : s)
-export const rpc = <T>(port: number, method: string, params?: object) =>
-  invoke<T>('brp', { port, method, params })
-export const short = (s: string) => s.split('::').pop() || s
+export const taskSpec = (s: Spec): Spec => ({
+  ...s,
+  args: s.mode === 'check' ? [] : s.args,
+  headless: !!s.headless && (s.mode === 'run' || s.mode === 'frame'),
+  capture: !!s.capture && s.mode === 'frame',
+  perfetto: !!s.perfetto && (s.mode === 'run' || s.mode === 'frame'),
+  baselineId: s.capture && s.mode === 'frame' ? s.baselineId : null,
+})
+export type Connection = { port: number; runId?: string }
+export const rpc = <T>(connection: Connection, method: string, params?: object) =>
+  invoke<T>('brp', { ...connection, method, params })
 export function read<T>(key: string, fallback: T): T {
   try {
     return JSON.parse(localStorage.getItem(key) ?? 'null') ?? fallback

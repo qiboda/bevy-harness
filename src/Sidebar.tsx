@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState, type RefObject } from 'react'
+import { useEffect, useRef, useState, type MouseEvent, type RefObject } from 'react'
 import {
   ChevronDown,
   ChevronRight,
+  CodeXml,
   FolderOpen,
   HardDrive,
   FolderPlus,
@@ -15,26 +16,41 @@ import {
   Pin,
   LayoutGrid,
 } from 'lucide-react'
-import { read, store, type Project, type Target } from './types'
+import { read, store, type FolderTool, type Project, type Target } from './types'
 import { Glyph, Busy } from './ui'
+import { SourceFiles } from './SourceFiles'
+import type { SourceBrowser } from './useSourceBrowser'
 
 type ProjectProps = {
   p: Project
   open: () => void
   reload: () => void
+  loading: boolean
   busy: boolean
+}
+
+type ProjectMenuProps = ProjectProps & {
+  home: () => void
+  engine: () => void
+  openFolder: (tool: FolderTool) => void
 }
 
 export function ProjectMenu({
   p,
   open,
+  openFolder,
   reload,
+  loading,
   busy,
   home,
   engine,
-}: ProjectProps & { home: () => void; engine: () => void }) {
+}: ProjectMenuProps) {
   const [menu, setMenu] = useState(false)
   const wrap = useRef<HTMLDivElement>(null)
+  const action = (run: () => void) => () => {
+    setMenu(false)
+    run()
+  }
   useEffect(() => {
     if (!menu) return
     const dismiss = (e: Event) => {
@@ -62,47 +78,32 @@ export function ProjectMenu({
           <ChevronDown />
         </button>
         {menu && (
-          <div className="popover">
-            <code>{p.root}</code>
-            <button
-              disabled={busy}
-              onClick={() => {
-                setMenu(false)
-                home()
-              }}
-            >
+          <div className="popover scroll">
+            <div className="projectFolder" role="group" aria-label="打开项目目录">
+              <code>{p.root}</code>
+              <button disabled={loading} onClick={action(() => openFolder('vscode'))}>
+                <CodeXml />在 VS Code 中打开
+              </button>
+              <button disabled={loading} onClick={action(() => openFolder('explorer'))}>
+                <FolderOpen />
+                在资源管理器中打开
+              </button>
+            </div>
+            <button disabled={busy} onClick={action(home)}>
               <LayoutGrid />
               项目首页 · 新建或切换
             </button>
-            <button
-              disabled={busy}
-              onClick={() => {
-                setMenu(false)
-                open()
-              }}
-            >
+            <button disabled={busy} onClick={action(open)}>
               <FolderPlus />
               打开其他项目
             </button>
             {p.name !== 'bevy' && (
-              <button
-                disabled={busy}
-                onClick={() => {
-                  setMenu(false)
-                  engine()
-                }}
-              >
+              <button disabled={busy} onClick={action(engine)}>
                 <HardDrive />
                 切换引擎位置
               </button>
             )}
-            <button
-              disabled={busy}
-              onClick={() => {
-                setMenu(false)
-                reload()
-              }}
-            >
+            <button disabled={busy} onClick={action(reload)}>
               <RefreshCw />
               重新扫描
             </button>
@@ -121,10 +122,11 @@ export function ProjectMenu({
 }
 
 type Props = Omit<ProjectProps, 'open'> & {
+  sourceBrowser: SourceBrowser
   selected: string
   running?: string
   pick: (t: Target) => void
-  loading: boolean
+  targetMenu: (e: MouseEvent, target: Target) => void
   stars: string[]
   recent: string[]
   toggle: (key: string) => void
@@ -134,9 +136,11 @@ type Props = Omit<ProjectProps, 'open'> & {
 
 export function Sidebar({
   p,
+  sourceBrowser,
   selected,
   running,
   pick,
+  targetMenu,
   reload,
   busy,
   loading,
@@ -146,6 +150,7 @@ export function Sidebar({
   searchRef,
   hide,
 }: Props) {
+  const { files, showFiles, refresh } = sourceBrowser
   const [query, setQuery] = useState('')
   const [starOnly, setStarOnly] = useState(false)
   const [expanded, setExpanded] = useState<string[]>(() => read('expanded' + p.root, []))
@@ -192,6 +197,7 @@ export function Sidebar({
     return (
       <div
         key={t.key}
+        onContextMenu={(e) => targetMenu(e, t)}
         className={'target' + (selected === t.key ? ' selected' : '') + (pointed ? ' cursorRow' : '')}
       >
         <button className="grow" aria-current={selected === t.key} title={t.key} onClick={() => pick(t)}>
@@ -213,23 +219,44 @@ export function Sidebar({
   return (
     <aside className="targetBrowser">
       <div className="row paneHeading">
-        <h2>运行目标</h2>
-        <small className="count">{p.targets.length}</small>
-        <span className="grow" />
-        <button disabled={busy} className="icon" onClick={reload} title="重新扫描">
-          {loading ? <Busy /> : <RefreshCw />}
+        <div className="segment grow sourceTabs" aria-label="运行台侧栏" role="group">
+          <button
+            className={!files ? 'on' : ''}
+            aria-pressed={!files}
+            onClick={() => showFiles(false)}
+            title="运行目标 (Ctrl+K)"
+          >
+            运行目标
+          </button>
+          <button
+            className={files ? 'on' : ''}
+            aria-pressed={files}
+            onClick={() => showFiles(true)}
+            title="项目文件 (Ctrl+P)"
+          >
+            项目文件
+          </button>
+        </div>
+        <button
+          disabled={!files && busy}
+          className="icon"
+          onClick={files ? refresh : reload}
+          title={files ? '刷新项目文件和源码' : '重新扫描'}
+        >
+          {!files && loading ? <Busy /> : <RefreshCw />}
         </button>
         <button className="icon" title="收起边栏" onClick={hide}>
           <PanelLeftClose />
         </button>
       </div>
-      <div className="row searchTools">
+      {files && <SourceFiles root={p.root} browser={sourceBrowser} searchRef={searchRef} />}
+      <div className="row searchTools" hidden={files}>
         <div className="search grow">
           <Search />
           <input
             aria-label="搜索运行目标"
             placeholder={starOnly ? '搜索收藏' : '搜索目标'}
-            ref={searchRef}
+            ref={files ? null : searchRef}
             value={query}
             onChange={(e) => search(e.target.value)}
             onKeyDown={(e) => {
@@ -275,7 +302,7 @@ export function Sidebar({
           <Star />
         </button>
       </div>
-      <div className="scroll targets" ref={list}>
+      <div className="scroll targets" ref={list} hidden={files}>
         {filtering ? (
           <>
             <div className="caption">
@@ -315,6 +342,7 @@ export function Sidebar({
             )}
             <div className="caption groupsHeading">
               全部分类
+              <small>{p.targets.length}</small>
               <span className="grow" />
               {expanded.length > 0 && (
                 <button

@@ -231,6 +231,15 @@
 .newGame .formLabel {
   margin-bottom: 8px;
 }
+.newGame label.loreChoice {
+  flex-direction: row;
+  align-items: center;
+}
+.newGame label.loreChoice input {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--mint);
+}
 .newGame input {
   color: var(--text);
   background: #0e1218;

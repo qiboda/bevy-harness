@@ -27,6 +27,7 @@ import {
 } from './types'
 import { Busy } from './ui'
 import { Island } from './Island'
+import { action, copy, useContextMenu } from './ContextMenu'
 
 type Recent = { path: string; name?: string; toolchain?: Chain; opened?: number }
 function recentProjects(): Recent[] {
@@ -65,8 +66,10 @@ export function Launcher({
   onBack,
   onDownloaded,
 }: Props) {
+  const menu = useContextMenu()
   const [recent, setRecent] = useState(recentProjects)
   const [creating, create] = useState(false)
+  const [useLore, setLore] = useState(false)
   const [mode, setMode] = useState<EngineMode>('shared')
   const [name, setName] = useState('')
   const [template, choose] = useState<'2d' | '3d'>('2d')
@@ -129,14 +132,41 @@ export function Launcher({
         parent,
         template,
         mode,
+        useLore,
       })
       if (mode === 'shared') onDownloaded()
       store('gameParent', parent)
       await open(project)
     })
   const validName = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/.test(name.trim())
+  const newGame = () => {
+    clear()
+    if (!parent) location(env?.defaultParent || '')
+    setMode('shared')
+    setLore(!!env?.loreAvailable)
+    create(true)
+  }
+  const browseProject = () => execute('正在打开项目…', browse)
+  const openRecent = (item: Recent) => execute('正在读取工作区…', () => open(item.path, item.toolchain))
+  const forget = (item: Recent) => {
+    const next = recent.filter((p) => p.path !== item.path)
+    store('recentProjects', next)
+    setRecent(next)
+  }
   return (
-    <div className="launcher">
+    <div
+      className="launcher"
+      onContextMenu={(e) =>
+        menu(e, '游戏项目', [
+          !busy &&
+            (creating || !!onBack) &&
+            action(ArrowLeft, creating ? '返回项目首页' : '返回工作台', back),
+          !busy && !creating && action(Plus, '新建游戏项目', newGame),
+          !busy && !creating && !!env && action(FolderOpen, '打开已有项目', browseProject),
+          creating && copy('复制项目路径', fullPath),
+        ])
+      }
+    >
       <section className="splash">
         <div className="brand">
           <img src="/bevy.svg" alt="" />
@@ -156,16 +186,7 @@ export function Launcher({
           {!creating ? (
             <>
               <div className="startActions">
-                <button
-                  className="primary"
-                  disabled={busy}
-                  onClick={() => {
-                    clear()
-                    if (!parent) location(env?.defaultParent || '')
-                    setMode('shared')
-                    create(true)
-                  }}
-                >
+                <button className="primary" disabled={busy} onClick={newGame}>
                   <Plus />
                   新建游戏项目
                 </button>
@@ -173,7 +194,7 @@ export function Launcher({
                   className="secondary"
                   disabled={busy || !env}
                   title="选择含 Cargo.toml 的项目文件夹"
-                  onClick={() => execute('正在打开项目…', browse)}
+                  onClick={browseProject}
                 >
                   <FolderOpen />
                   打开已有项目
@@ -186,12 +207,26 @@ export function Launcher({
               <div className="recents scroll">
                 {recent.length ? (
                   recent.map((item) => (
-                    <div className="row recent" key={item.path}>
+                    <div
+                      className="row recent"
+                      key={item.path}
+                      onContextMenu={(e) =>
+                        menu(
+                          e,
+                          item.name || item.path,
+                          [
+                            !busy && !!env && action(FolderOpen, '打开项目', () => openRecent(item)),
+                            copy('复制项目路径', item.path),
+                          ],
+                          [!busy && action(X, '从最近打开移除', () => forget(item))],
+                        )
+                      }
+                    >
                       <button
                         className="grow"
                         title={item.path}
                         disabled={busy || !env}
-                        onClick={() => execute('正在读取工作区…', () => open(item.path, item.toolchain))}
+                        onClick={() => openRecent(item)}
                       >
                         <span className="tileIcon">{item.path === dir ? <Box /> : <Gamepad2 />}</span>
                         <span className="grow">
@@ -206,11 +241,7 @@ export function Launcher({
                         className="icon"
                         title="从最近打开移除，保留项目文件"
                         disabled={busy}
-                        onClick={() => {
-                          const next = recent.filter((p) => p.path !== item.path)
-                          store('recentProjects', next)
-                          setRecent(next)
-                        }}
+                        onClick={() => forget(item)}
                       >
                         <X />
                       </button>
@@ -345,6 +376,17 @@ export function Launcher({
                     }}
                   />
                 )}
+                <label className="loreChoice">
+                  <input
+                    type="checkbox"
+                    checked={useLore}
+                    disabled={!env?.loreAvailable}
+                    onChange={(e) => setLore(e.target.checked)}
+                  />
+                  {env?.loreAvailable
+                    ? '使用 Lore 管理版本，创建首个本地检查点'
+                    : 'Lore 未安装，可稍后在版本页启用'}
+                </label>
                 <button className="primary submit" disabled={!env || !parent || !validName}>
                   {selectedEngine?.ready ? '创建并打开' : '下载引擎并创建'}
                   <ArrowRight />

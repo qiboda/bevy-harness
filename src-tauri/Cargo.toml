@@ -13,14 +13,14 @@ rfd = "0.17"
 bevy-harness-core = { path = "../crates/harness" }
 serde_json = "1"
 anyhow = "1"
+base64 = "0.23"
 command-group = "5"
+tempfile = "3"
 serde = { version = "1", features = ["derive"] }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Security_Credentials"] }
+winreg = "0.56"
 
 [features]
 custom-protocol = ["tauri/custom-protocol"]
-
-[dev-dependencies]
-tempfile = "3"

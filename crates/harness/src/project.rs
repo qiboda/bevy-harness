@@ -55,6 +55,8 @@ pub struct Project {
 pub struct Target {
     pub key: String,
     pub package: String,
+    #[serde(skip)]
+    pub(crate) package_dir: PathBuf,
     pub name: String,
     pub kind: String,
     pub category: String,
@@ -64,6 +66,8 @@ pub struct Target {
     pub required: Vec<String>,
     pub ci: Option<String>,
     pub harness: Option<String>,
+    pub visual: Option<String>,
+    pub trace: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -167,11 +171,29 @@ impl Project {
                 .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_owned())
                 .unwrap_or_default()
         };
+        let (branch, revision) = if root.join(".lore").is_dir() {
+            // A parent Git checkout (for example, the workbench) isn't this game's version.
+            crate::lore::scan(&root, false)
+                .map(|s| {
+                    let revision = if s.revision.trim_matches('0').is_empty() {
+                        String::new()
+                    } else {
+                        s.revision.chars().take(10).collect()
+                    };
+                    (s.branch, revision)
+                })
+                .unwrap_or_default()
+        } else {
+            (
+                git(&["branch", "--show-current"]),
+                git(&["rev-parse", "--short", "HEAD"]),
+            )
+        };
         let mut project = Self {
             name: first.name.clone(),
             version: first.version.clone(),
-            branch: git(&["branch", "--show-current"]),
-            revision: git(&["rev-parse", "--short", "HEAD"]),
+            branch,
+            revision,
             rust,
             min_rust,
             toolchain,
@@ -182,29 +204,31 @@ impl Project {
         for pkg in meta.packages {
             // --no-deps omits dependency features. Only enable our fork's
             // feature when the selected package or a local dependency declares it.
-            let harness = if pkg.features.get("bevy_harness").is_some() {
-                Some("bevy_harness".to_owned())
-            } else {
-                pkg.dependencies
-                    .iter()
-                    .filter(|d| d["name"] == "bevy")
-                    .find_map(|dep| {
-                        let path = PathBuf::from(dep["path"].as_str()?).join("Cargo.toml");
-                        let supported = *harness_paths.entry(path.clone()).or_insert_with(|| {
-                            fs::read_to_string(path)
-                                .ok()
-                                .and_then(|s| toml::from_str::<toml::Table>(&s).ok())
-                                .is_some_and(|m| {
-                                    m.get("features")
-                                        .and_then(|f| f.get("bevy_harness"))
-                                        .is_some()
-                                })
-                        });
-                        supported.then(|| {
-                            format!("{}/bevy_harness", dep["rename"].as_str().unwrap_or("bevy"))
+            let mut feature = |name: &str| {
+                if pkg.features.get(name).is_some() {
+                    Some(name.to_owned())
+                } else {
+                    pkg.dependencies
+                        .iter()
+                        .filter(|d| d["name"] == "bevy")
+                        .find_map(|dep| {
+                            let path = PathBuf::from(dep["path"].as_str()?).join("Cargo.toml");
+                            let manifest = harness_paths.entry(path.clone()).or_insert_with(|| {
+                                fs::read_to_string(path)
+                                    .ok()
+                                    .and_then(|s| toml::from_str::<toml::Table>(&s).ok())
+                            });
+                            manifest.as_ref()?.get("features")?.get(name)?;
+                            Some(format!(
+                                "{}/{name}",
+                                dep["rename"].as_str().unwrap_or("bevy")
+                            ))
                         })
-                    })
+                }
             };
+            let harness = feature("bevy_harness");
+            let visual = feature("bevy_harness_visual");
+            let trace = feature("trace_chrome");
             let ci = if pkg.features.get("bevy_ci_testing").is_some() {
                 Some("bevy_ci_testing".into())
             } else {
@@ -236,6 +260,7 @@ impl Project {
                 project.targets.push(Target {
                     key: format!("{}/{kind}/{}", pkg.name, t.name),
                     package: pkg.name.clone(),
+                    package_dir: pkg.manifest_path.parent().context("缺少包目录")?.to_owned(),
                     title,
                     category,
                     description: info["description"].as_str().unwrap_or_default().to_owned(),
@@ -244,6 +269,8 @@ impl Project {
                     required: t.required,
                     ci: ci.clone(),
                     harness: harness.clone(),
+                    visual: visual.clone(),
+                    trace: trace.clone(),
                     path: t
                         .src_path
                         .strip_prefix(&project.root)

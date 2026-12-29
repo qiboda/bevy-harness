@@ -9,7 +9,7 @@ use tempfile::NamedTempFile;
 
 // The embedded agent only needs project files. Do not follow links out of
 // the selected Cargo workspace or include dotfiles and build output.
-fn resolve(root: &Path, relative: &str) -> Result<PathBuf> {
+pub(crate) fn resolve(root: &Path, relative: &str) -> Result<PathBuf> {
     let base = root.canonicalize()?;
     let mut path = base.clone();
     for part in Path::new(relative).components() {

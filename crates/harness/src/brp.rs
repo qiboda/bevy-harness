@@ -3,10 +3,13 @@ use serde_json::{Value, json};
 use std::time::Duration;
 
 pub const READ_METHODS: &[&str] = &[
+    "stepping.status",
     "app.info",
     "rpc.discover",
     "diagnostics.list",
     "diagnostics.get",
+    "schedule.list",
+    "schedule.graph",
     "world.summarize",
     "world.query",
     "world.inspect",
@@ -21,7 +24,13 @@ pub const READ_METHODS: &[&str] = &[
     "registry.component_metadata",
 ];
 pub const CONTROL_METHODS: &[&str] = &[
+    "stepping.enable",
+    "stepping.disable",
+    "stepping.step_frame",
+    "stepping.continue_frame",
     "world.mutate_components",
+    "world.spawn_entity",
+    "world.despawn_entity",
     "input.click",
     "input.key",
     "input.type",
@@ -33,6 +42,15 @@ pub fn request(port: u16, method: &str, params: Option<Value>, control: bool) ->
         READ_METHODS.contains(&method) || (control && CONTROL_METHODS.contains(&method)),
         "未授权的 BRP 操作 {method}"
     );
+    send(port, method, params)
+}
+
+pub(crate) fn screenshot(port: u16) -> Result<Value> {
+    ensure!(port != 0, "正在等待游戏连接");
+    send(port, "harness.screenshot", None)
+}
+
+fn send(port: u16, method: &str, params: Option<Value>) -> Result<Value> {
     let mut req = json!({"jsonrpc":"2.0","id":1,"method":method});
     if let Some(p) = params {
         ensure!(p.is_object(), "params 必须是对象");

@@ -96,7 +96,7 @@ debug = 0
     fs::create_dir(dir.join("assets"))?;
     fs::write(dir.join("Cargo.toml"), manifest)?;
     fs::write(dir.join("src/main.rs"), source)?;
-    fs::write(dir.join(".gitignore"), "/target/\n")?;
+    fs::write(dir.join(".gitignore"), "/target/\n/.lore/\n")?;
     Project::load(dir, None).context("无法验证新项目，请检查项目名和 Rust 工具链")?;
     ensure!(!dest.try_exists()?, "项目目录已存在，已取消创建");
     fs::rename(dir, &dest).context("无法保存项目，请检查目录权限和项目名")?;

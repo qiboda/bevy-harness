@@ -1,4 +1,8 @@
-use crate::project::{Project, command};
+use crate::{
+    perfetto::{self, TraceInfo},
+    project::{Project, command},
+    visual::{self, FrameInfo, Picture},
+};
 use anyhow::{Context, Result, bail, ensure};
 use command_group::CommandGroup;
 use directories::ProjectDirs;
@@ -41,6 +45,14 @@ pub struct Spec {
     #[serde(default)]
     pub auto_brp: Option<bool>,
     #[serde(default)]
+    pub headless: bool,
+    #[serde(default)]
+    pub capture: bool,
+    #[serde(default)]
+    pub perfetto: bool,
+    #[serde(default)]
+    pub baseline_id: Option<String>,
+    #[serde(default)]
     pub features: Vec<String>,
     #[serde(default)]
     pub args: Vec<String>,
@@ -63,6 +75,56 @@ impl Spec {
             "此目标没有 bevy_harness 特性，请使用本地 harness 分支或在项目中转发该特性"
         );
         Ok(feature)
+    }
+
+    pub(crate) fn enabled_features(&self, p: &Project) -> Result<Vec<String>> {
+        let t = p.target(&self.target)?;
+        let mut features = t.required.clone();
+        if let Some(feature) = self.injection(p)? {
+            features.push(feature.to_owned());
+        }
+        if self.perfetto {
+            ensure!(
+                matches!(self.mode, Mode::Run | Mode::Frame),
+                "Perfetto 仅支持运行或帧测试"
+            );
+            features.push(t.trace.clone().context("目标没有 trace_chrome 特性")?);
+        }
+        ensure!(
+            !self.capture || self.mode == Mode::Frame,
+            "定帧截图仅支持帧测试"
+        );
+        if self.headless || self.capture {
+            ensure!(
+                self.injection(p)?.is_some(),
+                "离屏或定帧截图需要自动连接 BRP"
+            );
+            features.push(
+                t.visual
+                    .clone()
+                    .context("请使用支持 bevy_harness_visual 的引擎")?,
+            );
+        }
+        if self.mode == Mode::Frame {
+            ensure!(
+                (1..=1_000_000).contains(&self.frames.unwrap_or(120)),
+                "帧数应在 1 到 1000000 之间"
+            );
+            features.push(t.ci.clone().context("目标没有 Bevy CI 测试特性")?);
+        }
+        features.extend(self.features.clone());
+        features.sort();
+        features.dedup();
+        for f in &features {
+            ensure!(
+                !f.is_empty()
+                    && !f.starts_with('-')
+                    && f.chars()
+                        .all(|c| c.is_alphanumeric() || "_-/+.".contains(c)),
+                "无效 feature {f}"
+            );
+        }
+        Ok(features)
     }
 
     fn args(&self, p: &Project) -> Result<Vec<String>> {
@@ -96,29 +158,7 @@ impl Spec {
         } else if !self.symbols && p.name == "bevy" {
             args.extend(["--config".into(), "profile.dev.debug=0".into()]);
         }
-        let mut features = t.required.clone();
-        if let Some(feature) = self.injection(p)? {
-            features.push(feature.to_owned());
-        }
-        if self.mode == Mode::Frame {
-            ensure!(
-                (1..=1_000_000).contains(&self.frames.unwrap_or(120)),
-                "帧数应在 1 到 1000000 之间"
-            );
-            features.push(t.ci.clone().context("目标没有 Bevy CI 测试特性")?);
-        }
-        features.extend(self.features.clone());
-        features.sort();
-        features.dedup();
-        for f in &features {
-            ensure!(
-                !f.is_empty()
-                    && !f.starts_with('-')
-                    && f.chars()
-                        .all(|c| c.is_alphanumeric() || "_-/+.".contains(c)),
-                "无效 feature {f}"
-            );
-        }
+        let features = self.enabled_features(p)?;
         if !features.is_empty() {
             args.extend(["--features".to_string(), features.join(",")]);
         }
@@ -168,6 +208,12 @@ pub struct Summary {
     pub managed_brp: bool,
     #[serde(default)]
     pub brp_port: Option<u16>,
+    #[serde(default)]
+    pub screenshot: Option<FrameInfo>,
+    #[serde(default)]
+    pub trace: Option<TraceInfo>,
+    #[serde(default)]
+    pub regression: Option<crate::regression::Verdict>,
 }
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Line {
@@ -182,7 +228,7 @@ pub struct Report {
     pub lines: VecDeque<Line>,
 }
 
-fn archive(root: &Path) -> Result<PathBuf> {
+pub(crate) fn archive(root: &Path) -> Result<PathBuf> {
     use std::hash::{Hash, Hasher};
     let mut h = std::hash::DefaultHasher::new();
     root.hash(&mut h);
@@ -228,7 +274,10 @@ pub fn read_report(root: &Path, id: &str) -> Result<Report> {
     );
     let path = archive(root)?.join(format!("{id}.json"));
     let r: Report = serde_json::from_slice(&fs::read(path)?)?;
-    ensure!(r.summary.root == root, "记录不属于当前项目");
+    ensure!(
+        r.summary.root == root && r.summary.id == id,
+        "记录与项目或任务不匹配"
+    );
     Ok(r)
 }
 fn save(r: &Report) -> Result<()> {
@@ -239,6 +288,8 @@ fn save(r: &Report) -> Result<()> {
     serde_json::to_writer(&mut f, r)?;
     f.persist(dir.join(format!("{}.json", r.summary.id)))?;
     for old in archived(root)?.into_iter().skip(40) {
+        let _ = fs::remove_file(old.with_extension("png"));
+        let _ = fs::remove_file(old.with_extension("trace"));
         let _ = fs::remove_file(old);
     }
     Ok(())
@@ -319,6 +370,15 @@ impl Runner {
             .is_some_and(|j| j.report.lock().unwrap().summary.state == "running")
     }
     pub fn start(&self, p: &Project, spec: Spec, origin: &str) -> Result<Summary> {
+        self.start_in(p, spec, origin, false)
+    }
+    pub(crate) fn start_in(
+        &self,
+        p: &Project,
+        spec: Spec,
+        origin: &str,
+        isolated: bool,
+    ) -> Result<Summary> {
         let mut current = self.current.lock().unwrap();
         if let Some(j) = &*current
             && j.report.lock().unwrap().summary.state == "running"
@@ -326,12 +386,30 @@ impl Runner {
             bail!("已有任务在运行，请先停止")
         }
         let preview = spec.preview(p)?;
+        let reference = crate::regression::Reference::prepare(&p.root, &spec)?;
         let managed_brp = spec.injection(p)?.is_some();
         let mut cmd = command("cargo", &p.root);
-        cmd.env_remove("BEVY_HARNESS_BRP");
+        if isolated {
+            cmd.env("CARGO_TARGET_DIR", p.root.join("target"))
+                .env_remove("CARGO_BUILD_BUILD_DIR");
+        }
+        cmd.env_remove("BEVY_HARNESS_BRP")
+            .env_remove("BEVY_HARNESS_CAPTURE_FRAME")
+            .env_remove("BEVY_HARNESS_CAPTURE_PATH")
+            .env_remove("BEVY_HARNESS_HEADLESS");
+        if spec.headless {
+            cmd.env("BEVY_HARNESS_HEADLESS", "1");
+        }
         if managed_brp {
             cmd.env("BEVY_HARNESS_BRP", "1");
         }
+        let trace = if spec.perfetto {
+            let path = NamedTempFile::new()?.into_temp_path();
+            cmd.env("TRACE_CHROME", &path);
+            Some(path)
+        } else {
+            None
+        };
         cmd.args(spec.args(p)?)
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
@@ -345,6 +423,7 @@ impl Runner {
             cmd.env("RUST_LOG", log);
         }
         let mut config = None;
+        let mut capture = None;
         if spec.mode == Mode::Frame {
             // Preserve the exit evidence even when other log targets are filtered.
             let filter = spec
@@ -357,10 +436,23 @@ impl Runner {
                 format!("{filter},bevy_dev_tools::ci_testing=info"),
             );
             let mut f = tempfile::Builder::new().suffix(".ron").tempfile()?;
+            let frame = spec.frames.unwrap_or(120);
+            let events = if spec.capture {
+                // The render readback is asynchronous. Exit only after the PNG is complete.
+                let output = tempfile::Builder::new()
+                    .suffix(".png")
+                    .tempfile()?
+                    .into_temp_path();
+                cmd.env("BEVY_HARNESS_CAPTURE_FRAME", frame.to_string())
+                    .env("BEVY_HARNESS_CAPTURE_PATH", &output);
+                capture = Some(output);
+                String::new()
+            } else {
+                format!("({frame},AppExit)")
+            };
             writeln!(
                 f,
-                "(setup:(fixed_frame_time:Some(0.016666668)),events:[({},AppExit)])",
-                spec.frames.unwrap_or(120)
+                "(setup:(fixed_frame_time:Some(0.016666668)),events:[{events}])"
             )?;
             cmd.env("CI_TESTING_CONFIG", f.path());
             config = Some(f);
@@ -388,6 +480,9 @@ impl Runner {
             pid,
             managed_brp,
             brp_port: None,
+            screenshot: None,
+            trace: None,
+            regression: None,
         };
         let job = Arc::new(Job {
             start: Instant::now(),
@@ -430,9 +525,51 @@ impl Runner {
             drop(config);
             let _ = out.join();
             let _ = err.join();
+            let duration = job.start.elapsed().as_millis() as u64;
+            // Parsing a large recording must not hold the lock used by task polling.
+            let trace = trace.and_then(|path| {
+                let meta = job.report.lock().unwrap().summary.clone();
+                match perfetto::store(&meta, &path) {
+                    Ok(info) => {
+                        if info.partial {
+                            job.log(
+                                "warn",
+                                "Perfetto 采集被中断或超过 256 MiB，已保留部分记录".into(),
+                            );
+                        }
+                        Some(info)
+                    }
+                    Err(e) => {
+                        job.log("warn", format!("未保存 Perfetto 跟踪：{e:#}"));
+                        None
+                    }
+                }
+            });
             let mut r = job.report.lock().unwrap();
+            r.summary.trace = trace;
             // A normal exit before the scheduled frame does not prove a frame test passed.
-            let state = if state == "success" && r.summary.spec.mode == Mode::Frame {
+            let state = if state == "success"
+                && let Some(path) = capture
+            {
+                let frame = r.summary.spec.frames.unwrap_or(120);
+                let marker = format!("BEVY_HARNESS_CAPTURED={frame}");
+                if !r
+                    .lines
+                    .iter()
+                    .any(|line| line.stream == "stderr" && line.text == marker)
+                {
+                    "unverified"
+                } else if let Err(e) = visual::archive_frame(&mut r.summary, &path, frame) {
+                    drop(r);
+                    job.log("error", format!("无法验证定帧截图：{e:#}"));
+                    r = job.report.lock().unwrap();
+                    "failed"
+                } else if let Some(reference) = reference {
+                    reference.evaluate(&mut r.summary)
+                } else {
+                    "success"
+                }
+            } else if state == "success" && r.summary.spec.mode == Mode::Frame {
                 let marker = format!(
                     "Exiting after {} frames. Test successful!",
                     r.summary.spec.frames.unwrap_or(120)
@@ -445,9 +582,21 @@ impl Runner {
             } else {
                 state
             };
+            if let Some(verdict) = &r.summary.regression {
+                let detail = verdict.reason.clone().unwrap_or_else(|| {
+                    format!(
+                        "通过，差异 {:.4}%",
+                        verdict.comparison.as_ref().unwrap().changed_percent
+                    )
+                });
+                let msg = format!("视觉回归 · {} · {detail}", verdict.name);
+                drop(r);
+                job.log(if state == "success" { "info" } else { "error" }, msg);
+                r = job.report.lock().unwrap();
+            }
             r.summary.state = state.into();
             r.summary.code = code;
-            r.summary.duration = job.start.elapsed().as_millis() as u64;
+            r.summary.duration = duration;
             if let Err(e) = save(&r) {
                 drop(r);
                 job.log("error", format!("无法保存记录 {e}"));
@@ -469,6 +618,32 @@ impl Runner {
             }
         }
         Ok(fallback)
+    }
+
+    /// Bind a live readback to the same job on both sides of the network call.
+    pub fn screenshot(&self, fallback: u16, expected: Option<&str>) -> Result<Picture> {
+        let current = self.current.lock().unwrap().clone();
+        if let Some(job) = current {
+            let metadata = job.report.lock().unwrap().summary.clone();
+            if metadata.state == "running" && metadata.managed_brp {
+                ensure!(
+                    expected.is_none_or(|id| id == metadata.id),
+                    "运行任务已切换"
+                );
+                ensure!(!metadata.spec.capture, "定帧测试结束后请从历史读取截图");
+                let port = metadata.brp_port.context("正在等待游戏启动")?;
+                let picture = visual::live(port)?;
+                let mut r = job.report.lock().unwrap();
+                ensure!(
+                    r.summary.state == "running" && !job.cancel.load(Ordering::Relaxed),
+                    "任务已结束"
+                );
+                picture.save(&mut r.summary)?;
+                return Ok(picture);
+            }
+        }
+        ensure!(expected.is_none(), "指定任务已结束");
+        visual::live(fallback)
     }
 
     pub fn poll(&self, after: u64) -> Option<Report> {

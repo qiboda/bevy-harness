@@ -3,7 +3,7 @@ import { BrpConnection, type ConnectionProps } from './BrpConnection'
 import { Inspector } from './Inspector'
 import { SchedulePage } from './SchedulePage'
 import type { EcsView } from './navigation'
-import type { Connection, Info } from './types'
+import type { AssetLocation, Connection, Info } from './types'
 
 const views = [
   ['entities', '实体', Boxes],
@@ -15,10 +15,11 @@ type Props = Omit<ConnectionProps, 'port'> & {
   info: Info | null
   view: EcsView
   onView: (view: EcsView) => void
+  reveal?: string
+  openAsset: (asset: AssetLocation) => void
 }
 
-export function EcsPage({ connection, info, view, onView, ...setup }: Props) {
-  const Panel = view === 'schedule' ? SchedulePage : Inspector
+export function EcsPage({ connection, info, view, onView, reveal, openAsset, ...setup }: Props) {
   const app =
     info && `${info.app_name} · ${info.sub_app} · ${info.bevy_version} · 127.0.0.1:${connection.port}`
   return (
@@ -45,7 +46,16 @@ export function EcsPage({ connection, info, view, onView, ...setup }: Props) {
         )}
       </div>
       {info ? (
-        <Panel key={connection.runId ?? connection.port} port={connection} />
+        view === 'schedule' ? (
+          <SchedulePage key={connection.runId ?? connection.port} port={connection} />
+        ) : (
+          <Inspector
+            key={connection.runId ?? connection.port}
+            port={connection}
+            initialEntity={reveal}
+            openAsset={openAsset}
+          />
+        )
       ) : (
         <BrpConnection port={connection.port} {...setup} />
       )}

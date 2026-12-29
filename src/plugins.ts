@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import zhCN from 'zod/v4/locales/zh-CN.js'
-import type { PluginCatalog, Spec, Target } from './types'
+import type { AtomStatus, PluginCatalog, Spec, Target } from './types'
 
 export const manifestBytes = 32 * 1024
 const fields = [
@@ -128,10 +128,30 @@ export type Plugin = {
 }
 export type PluginChange = { toggle: Plugin } | { id: string; manifest?: Manifest }
 // Native panels are reserved for the bundled plugins. A JSON copy gets only declarative blocks.
-export function atomPanel(plugin?: Plugin) {
+export type AtomPlugin = 'ability' | 'data' | 'terrain'
+export function atomPanel(plugin?: Plugin): AtomPlugin | undefined {
   if (plugin?.source !== 'builtin') return
   if (plugin.manifest.id === 'atom.ability') return 'ability'
   if (plugin.manifest.id === 'atom.data') return 'data'
+  if (plugin.manifest.id === 'atom.terrain') return 'terrain'
+}
+
+// 只提交用户已预览的那份计划。后端会重新读取项目和源码，再核对标识。
+export function atomConfirmation(
+  status: AtomStatus | undefined,
+  preview: AtomStatus | undefined,
+  locked: boolean,
+) {
+  if (
+    locked ||
+    status?.state !== 'available' ||
+    preview?.state !== 'available' ||
+    !preview.token ||
+    status.token !== preview.token ||
+    status.automatic !== preview.automatic
+  )
+    return
+  return { token: preview.token, automatic: preview.automatic }
 }
 export const pluginStorageKey = (root: string) => 'plugins:v1:' + root
 

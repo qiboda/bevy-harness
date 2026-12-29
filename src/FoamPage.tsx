@@ -406,7 +406,7 @@ export const FoamPage = memo(function FoamPage({
               text:
                 (accepted ? '已接受修改' : '已拒绝修改') +
                 ' · ' +
-                (item.lane ? '副本 ' + item.lane + ' · ' : '') +
+                (item.lane ? '工作区 ' + item.lane + ' · ' : '') +
                 item.path,
             })
             if (accepted && !item.lane && item.path !== note?.path)

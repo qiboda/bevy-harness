@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState, useMemo } from 'react'
+import { useCallback, useEffect, useRef, useState, useMemo, type ReactNode } from 'react'
 import {
+  Activity,
   Camera,
   Check,
   Copy,
@@ -13,6 +14,7 @@ import {
 import { invoke, type Info, type Baseline, type Picture, type Summary, type Target } from './types'
 import { Busy } from './ui'
 import { StepBar } from './StepBar'
+import { SceneViewport } from './SceneViewport'
 import { action, useContextMenu } from './ContextMenu'
 import './game-view.css'
 
@@ -29,6 +31,8 @@ type Props = {
   start: () => void
   setup: () => void
   openLogs: () => void
+  inspect: (id: string) => void
+  performance: () => void
 }
 
 function title(run: Summary) {
@@ -49,6 +53,8 @@ export function GameView({
   start,
   setup,
   openLogs,
+  inspect,
+  performance,
 }: Props) {
   const running = summary?.state === 'running' ? summary : undefined
   const saved = history.filter((run) => run.screenshot)
@@ -97,6 +103,12 @@ export function GameView({
             ))}
           </select>
         )}
+        {live && (
+          <button className="secondary" onClick={performance}>
+            <Activity />
+            性能
+          </button>
+        )}
         {running ? (
           <button className="secondary" onClick={openLogs}>
             <Terminal />
@@ -120,6 +132,7 @@ export function GameView({
       {source ? (
         <FramePanel
           key={source}
+          inspect={inspect}
           id={id}
           port={port}
           candidates={candidates}
@@ -155,6 +168,7 @@ export function GameView({
 
 function FramePanel({
   id,
+  inspect,
   port,
   candidates,
   references,
@@ -163,6 +177,7 @@ function FramePanel({
   runId,
 }: {
   id: string
+  inspect: (id: string) => void
   port: number
   candidates: Summary[]
   references: Baseline[]
@@ -176,6 +191,8 @@ function FramePanel({
   const [baseline, choose] = useState(initial)
   const connection = useMemo(() => ({ port, runId }), [port, runId])
   const [tick, refresh] = useState(0)
+  const queued = useRef(false)
+  const frozen = useRef(0)
   const [auto, watch] = useState(false)
   const [busy, wait] = useState(false)
   const readback = useRef<Promise<Picture> | undefined>(undefined)
@@ -197,7 +214,17 @@ function FramePanel({
     }
   }
   const live = !id
-  const request = () => refresh((i) => i + 1)
+  const request = useCallback(() => refresh((i) => i + 1), [])
+  // Keep a single trailing render for camera gestures. Cancelling every
+  // intermediate readback would starve the image until the drag ends.
+  const redraw = useCallback(() => {
+    if (readback.current || queued.current) {
+      queued.current = true
+      return
+    }
+    queued.current = true
+    request()
+  }, [request])
   useEffect(() => {
     if (!auto || !live || busy) return
     const timer = window.setTimeout(() => refresh((i) => i + 1), 1100)
@@ -205,13 +232,15 @@ function FramePanel({
   }, [auto, live, busy])
   useEffect(() => {
     let gone = false
+    const version = frozen.current
     async function load() {
       wait(true)
       try {
         // A step can be requested while the previous GPU readback is pending.
         // Discard its image and take a fresh one after it finishes.
         await readback.current?.catch(() => undefined)
-        if (gone) return
+        if (gone || version !== frozen.current) return
+        queued.current = false
         readback.current = invoke<Picture>('screenshot', {
           port,
           runId,
@@ -219,16 +248,20 @@ function FramePanel({
           baselineId: baseline || null,
         })
         const picture = await readback.current
-        if (gone) return
+        if (gone || version !== frozen.current) return
         setShot(picture)
         fail('')
       } catch (e) {
-        if (!gone) {
+        if (!gone && version === frozen.current) {
           fail(String(e))
           watch(false)
         }
       } finally {
-        if (!gone) wait(false)
+        if (!gone) {
+          readback.current = undefined
+          wait(false)
+          if (queued.current) request()
+        }
       }
     }
     // Let a mount/unmount or an immediate source change cancel the request.
@@ -237,7 +270,7 @@ function FramePanel({
       gone = true
       clearTimeout(timer)
     }
-  }, [id, port, runId, tick, baseline])
+  }, [id, port, runId, tick, baseline, request])
   useEffect(() => {
     let gone = false
     setBase(undefined)
@@ -256,6 +289,82 @@ function FramePanel({
   const comparison = base && !error ? shot?.comparison : null
   const pass = comparison && comparison.changedPercent <= limit
   const showBoth = base && comparison && mode !== 'current'
+  const toolbar = (tools?: ReactNode, cameraActive = false) => (
+    <>
+      <div className="row frameBar">
+        {live ? (
+          <>
+            <button className="primary" disabled={busy} onClick={request}>
+              {busy ? <Busy /> : <Camera />}截图
+            </button>
+            <label className="row">
+              <input type="checkbox" checked={auto} onChange={(e) => watch(e.target.checked)} />
+              自动刷新
+            </label>
+          </>
+        ) : (
+          <span className="row">
+            <History />
+            已保存
+          </span>
+        )}
+        {tools}
+        <span className="grow" />
+        {shot && (
+          <button className="icon" title="复制当前截图为 PNG" onClick={copy}>
+            {copied ? <Check className="accent" /> : <Copy />}
+          </button>
+        )}
+        <Columns2 />
+        <select
+          aria-label="对比基准"
+          value={baseline}
+          disabled={cameraActive || (!baseline && !candidates.length && !references.length) || busy}
+          title={cameraActive ? '请先退出调试相机再对比基准图' : undefined}
+          onChange={(e) => {
+            choose(e.target.value)
+            setLimit(references.find((b) => b.id === e.target.value)?.maxChangedPercent ?? 0.5)
+            switchTo('split')
+            setShot(undefined)
+          }}
+        >
+          <option value="">
+            {references.length || candidates.length || baseline ? '选择历史基准图' : '暂无同目标基准图'}
+          </option>
+          {references.map((b) => (
+            <option key={b.id} value={b.id}>
+              基准 · {b.name}
+            </option>
+          ))}
+          {candidates.map((run) => (
+            <option key={run.id} value={run.id}>
+              {title(run)}
+            </option>
+          ))}
+        </select>
+        {comparison && (
+          <div className="segment">
+            {(['split', 'diff', 'current'] as const).map((value, i) => (
+              <button
+                key={value}
+                aria-pressed={mode === value}
+                className={mode === value ? 'on' : ''}
+                onClick={() => switchTo(value)}
+              >
+                {['并排', '差异', '当前'][i]}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+      {error && (
+        <p className="red frameError" role="alert">
+          {error}
+          {shot && ' · 下方为上一次截图'}
+        </p>
+      )}
+    </>
+  )
   return (
     <>
       {live && <StepBar port={connection} onStep={request} />}
@@ -269,100 +378,43 @@ function FramePanel({
           ])
         }
       >
-        <div className="row frameBar">
-          {live ? (
-            <>
-              <button className="primary" disabled={busy} onClick={request}>
-                {busy ? <Busy /> : <Camera />}截图
-              </button>
-              <label className="row">
-                <input type="checkbox" checked={auto} onChange={(e) => watch(e.target.checked)} />
-                自动刷新
-              </label>
-            </>
-          ) : (
-            <span className="row">
-              <History />
-              已保存
-            </span>
-          )}
-          <span className="grow" />
-          {shot && (
-            <button className="icon" title="复制当前截图为 PNG" onClick={copy}>
-              {copied ? <Check className="accent" /> : <Copy />}
-            </button>
-          )}
-          <Columns2 />
-          <select
-            aria-label="对比基准"
-            value={baseline}
-            disabled={(!baseline && !candidates.length && !references.length) || busy}
-            onChange={(e) => {
-              choose(e.target.value)
-              setLimit(references.find((b) => b.id === e.target.value)?.maxChangedPercent ?? 0.5)
-              switchTo('split')
-              setShot(undefined)
+        {live && !baseline ? (
+          <SceneViewport
+            {...{ connection, shot, inspect, toolbar, redraw, busy }}
+            stale={!!error}
+            freezeImage={() => {
+              // Keep an automatic readback already in flight from replacing the clicked image.
+              if (auto) frozen.current++
+              watch(false)
             }}
-          >
-            <option value="">
-              {references.length || candidates.length || baseline
-                ? '选择历史基准图'
-                : '暂无同目标基准图'}
-            </option>
-            {references.map((b) => (
-              <option key={b.id} value={b.id}>
-                基准 · {b.name}
-              </option>
-            ))}
-            {candidates.map((run) => (
-              <option key={run.id} value={run.id}>
-                {title(run)}
-              </option>
-            ))}
-          </select>
-          {comparison && (
-            <div className="segment">
-              {(['split', 'diff', 'current'] as const).map((value, i) => (
-                <button
-                  key={value}
-                  aria-pressed={mode === value}
-                  className={mode === value ? 'on' : ''}
-                  onClick={() => switchTo(value)}
-                >
-                  {['并排', '差异', '当前'][i]}
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
-        {error && (
-          <p className="red frameError" role="alert">
-            {error}
-            {shot && ' · 下方为上一次截图'}
-          </p>
-        )}
-        <div className={'frameStage ' + (showBoth ? mode : '')}>
-          {showBoth && (
-            <figure>
-              <img src={'data:image/png;base64,' + base.data} alt="基准图" />
-              <figcaption>基准 · 第 {base.frame} 帧</figcaption>
-            </figure>
-          )}
-          {shot ? (
-            <figure>
-              <img src={'data:image/png;base64,' + shot.data} alt="游戏截图" />
+          />
+        ) : (
+          <>
+            {toolbar()}
+            <div className={'frameStage ' + (showBoth ? mode : '')}>
               {showBoth && (
-                <figcaption>
-                  {mode === 'split' ? '当前 · 第 ' + shot.frame + ' 帧' : '像素差异'}
-                </figcaption>
+                <figure>
+                  <img src={'data:image/png;base64,' + base.data} alt="基准图" />
+                  <figcaption>基准 · 第 {base.frame} 帧</figcaption>
+                </figure>
               )}
-            </figure>
-          ) : busy ? (
-            <Busy />
-          ) : (
-            <MonitorPlay />
-          )}
-        </div>
+              {shot ? (
+                <figure>
+                  <img src={'data:image/png;base64,' + shot.data} alt="游戏截图" />
+                  {showBoth && (
+                    <figcaption>
+                      {mode === 'split' ? '当前 · 第 ' + shot.frame + ' 帧' : '像素差异'}
+                    </figcaption>
+                  )}
+                </figure>
+              ) : busy ? (
+                <Busy />
+              ) : (
+                <MonitorPlay />
+              )}
+            </div>
+          </>
+        )}
         <div className="row frameBar frameMeta">
           {shot && (
             <>

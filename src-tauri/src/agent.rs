@@ -291,7 +291,12 @@ fn execute(
     } else {
         credentials::resolve_key(&turn.api_key)?
     };
+    // 仅交给本轮 MCP，不向模型或 Cargo 子进程暴露安装器的本机源码位置。
+    let atom_root = env::var_os("BEVY_HARNESS_ATOM_ROOT")
+        .map(PathBuf::from)
+        .filter(|path| !turn.documents_only && path.is_absolute());
     let input = json!({"project":project.root,"toolchain":project.toolchain,"home":home,"exe":exe,
+        "atomRoot":atom_root,
         "port":if turn.lane.is_some(){0}else{turn.port},"isolated":turn.lane.is_some(),"edit":turn.edit,"control":turn.control,"sessionId":turn.session_id,
         "art":turn.art,"computer":turn.computer,"documentsOnly":turn.documents_only,
         "attachments":turn.attachments,

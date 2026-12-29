@@ -516,7 +516,7 @@ nav {
   width: 72px;
   flex: none;
   flex-direction: column;
-  gap: 10px;
+  gap: clamp(4px, calc((100vh - 780px) / 10), 10px);
   padding-top: 15px;
 }
 nav button {
@@ -866,7 +866,7 @@ footer .row:has(.lucide-package) {
     padding-top: 8px;
   }
   nav button {
-    height: min(52px, calc((100vh - 138px) / 10));
+    height: min(52px, calc((100vh - 138px) / 11));
     min-height: 44px;
   }
   header {

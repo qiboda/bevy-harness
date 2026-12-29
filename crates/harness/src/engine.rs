@@ -213,10 +213,10 @@ fn dependency_path(root: &Path, engine: &Path) -> Result<String> {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EngineOptions {
-    current: Option<EngineMode>,
+    pub(crate) current: Option<EngineMode>,
     current_path: String,
     shared: EngineStatus,
-    project: EngineStatus,
+    pub(crate) project: EngineStatus,
 }
 
 /// A failed Cargo scan may still have a repairable direct path dependency.
@@ -272,7 +272,7 @@ impl Game {
         const UNSUPPORTED: &str = "仅支持根包的 bevy.path 或 ATOM 游戏共用的 workspace.dependencies.bevy.path。未修改 Cargo.toml。";
         let deps = doc.get("dependencies").context(UNSUPPORTED)?;
         let bevy = deps.get("bevy").context(UNSUPPORTED)?;
-        // Only the generated ATOM layout opts in to changing a shared workspace dependency.
+        // 只有已知的 ATOM 布局才允许修改工作区共用的引擎路径。
         let source = if let Some(inherit) = bevy.get("workspace") {
             ensure!(
                 inherit.as_bool() == Some(true)
@@ -281,13 +281,29 @@ impl Game {
                         .all(|key| bevy.get(*key).is_none()),
                 UNSUPPORTED
             );
-            for (name, path) in [
-                ("atom_ability", "plugins/atom/atom_ability"),
-                ("atom_data", "plugins/atom/atom_data"),
-            ] {
-                let plugin = deps.get(name).context(UNSUPPORTED)?;
+            // 数据表和地形可单独安装，技能必须同时声明数据表。组合时逐一核对路径与包名。
+            ensure!(
+                deps.get("atom_data").is_some()
+                    || (deps.get("atom_terrain").is_some() && deps.get("atom_ability").is_none()),
+                UNSUPPORTED
+            );
+            let plugins: [(&str, &[&str]); 3] = [
+                ("atom_ability", &["plugins/atom/atom_ability"]),
+                ("atom_data", &["plugins/atom/atom_data"]),
+                (
+                    "atom_terrain",
+                    &["plugins/atom/atom_terrain", "plugins/atom_terrain"],
+                ),
+            ];
+            for (name, paths) in plugins {
+                let Some(plugin) = deps.get(name) else {
+                    continue;
+                };
                 ensure!(
-                    plugin.get("path").and_then(Item::as_str) == Some(path)
+                    plugin
+                        .get("path")
+                        .and_then(Item::as_str)
+                        .is_some_and(|path| paths.contains(&path))
                         && plugin
                             .get("package")
                             .is_none_or(|p| p.as_str() == Some(name)),
@@ -502,6 +518,60 @@ mod tests {
             assert_eq!(fs::read_to_string(&second_file)?, untouched);
         }
         assert!(fs::read_to_string(path)?.contains(r#"path = ".bevy-harness/bevy""#));
+        Ok(())
+    }
+
+    #[test]
+    fn inherited_bevy_path_requires_a_supported_atom_plugin_combination() -> Result<()> {
+        let game = Game {
+            root: PathBuf::new(),
+            name: Some("pulse".into()),
+            toolchain: None,
+        };
+        let manifest = |plugins: &[&str]| {
+            format!(
+                "[workspace.dependencies]\nbevy = {{ path = '../bevy' }}\n[dependencies]\nbevy.workspace = true\n{}",
+                plugins.join("\n")
+            )
+            .parse::<DocumentMut>()
+        };
+        const DATA: &str = "atom_data = { path = 'plugins/atom/atom_data' }";
+        const ABILITY: &str = "atom_ability = { path = 'plugins/atom/atom_ability' }";
+        const TERRAIN: &str = "atom_terrain = { path = 'plugins/atom/atom_terrain' }";
+        const LEGACY: &str =
+            "atom_terrain = { path = 'plugins/atom_terrain', package = 'atom_terrain' }";
+        for plugins in [
+            &[DATA][..],
+            &[DATA, ABILITY],
+            &[TERRAIN],
+            &[LEGACY],
+            &[DATA, TERRAIN],
+            &[DATA, LEGACY],
+            &[DATA, ABILITY, TERRAIN],
+            &[DATA, ABILITY, LEGACY],
+        ] {
+            let mut doc = manifest(plugins)?;
+            assert_eq!(game.bevy_path(&mut doc)?.value(), "../bevy");
+        }
+        for plugins in [
+            &[][..],
+            &[ABILITY],
+            &[ABILITY, TERRAIN],
+            &[DATA, "atom_terrain = { path = 'other/atom_terrain' }"],
+            &[
+                DATA,
+                "atom_terrain = { path = 'plugins/atom_terrain', package = 'other' }",
+            ],
+            &[TERRAIN, "atom_data = '1'"],
+            &[
+                DATA,
+                TERRAIN,
+                "atom_ability = { path = 'other/atom_ability' }",
+            ],
+        ] {
+            let mut doc = manifest(plugins)?;
+            assert!(game.bevy_path(&mut doc).is_err(), "{plugins:?}");
+        }
         Ok(())
     }
 

@@ -5,6 +5,7 @@ import overview from './plugins/overview.json'
 import frames from './plugins/frames.json'
 import ability from './plugins/atom-ability.json'
 import data from './plugins/atom-data.json'
+import terrain from './plugins/atom-terrain.json'
 
 type Registry = Awaited<ReturnType<typeof collectPlugins>> & {
   project: Project
@@ -18,7 +19,7 @@ async function load(project: Project): Promise<Registry> {
     files: [],
     errors: ['项目插件读取失败 · ' + String(error)],
   }))
-  const registry = await collectPlugins([overview, frames, ability, data], installed, catalog)
+  const registry = await collectPlugins([overview, frames, ability, data, terrain], installed, catalog)
   const enabled = registry.plugins
     .map((p) => p.fingerprint)
     .filter((key) => Array.isArray(prefs.enabled) && prefs.enabled.includes(key))

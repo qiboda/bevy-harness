@@ -7,6 +7,7 @@ pub mod brp;
 pub mod engine;
 pub mod foam;
 pub mod lore;
+pub mod material;
 pub mod mcp;
 pub mod perfetto;
 pub mod plugins;

@@ -1,9 +1,13 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import {
   AudioLines,
+  Box,
   Contrast,
+  FileCode2,
   FileQuestion,
   Grid2X2,
+  Image,
+  Orbit,
   Scan,
   TriangleAlert,
   ZoomIn,
@@ -11,16 +15,80 @@ import {
 } from 'lucide-react'
 import { readAsset, type AssetCatalog, type AssetEntry } from './types'
 import { fileName, fileSize, kindOf, previewUrl } from './assets'
+import { supportsMaterial } from './material'
+import type { SourceQuote } from './attachments'
 import { Busy, CopyButton } from './ui'
+import './material.css'
 
 const ModelPreview = lazy(() => import('./ModelPreview'))
+const MaterialPreview = lazy(() => import('./MaterialPreview'))
+const loading = (
+  <div className="assetMessage">
+    <Busy />
+  </div>
+)
 type PreviewProps = { asset: AssetEntry; catalog: AssetCatalog }
 
 function stopOnUnmount(media: HTMLMediaElement | null) {
   if (media) return () => media.pause()
 }
 
-export function AssetPreview({ asset, catalog }: PreviewProps) {
+export function AssetPreview({
+  asset,
+  catalog,
+  projectRoot,
+  quote,
+  initialMaterialIndex,
+}: PreviewProps & {
+  projectRoot: string
+  quote: (quotes: SourceQuote[]) => void
+  initialMaterialIndex?: number
+}) {
+  const materialIndex =
+    kindOf(asset) === 'model' &&
+    initialMaterialIndex !== undefined &&
+    Number.isInteger(initialMaterialIndex) &&
+    initialMaterialIndex >= 0
+      ? initialMaterialIndex
+      : undefined
+  const [native, setNative] = useState(materialIndex !== undefined)
+  if (!supportsMaterial(asset)) return <FilePreview {...{ asset, catalog }} />
+  const kind = kindOf(asset)
+  const Icon = kind === 'model' ? Box : kind === 'text' ? FileCode2 : Image
+  return (
+    <>
+      <div className="row materialBar">
+        <div className="segment" aria-label="预览方式" role="group">
+          <button aria-pressed={!native} className={native ? '' : 'on'} onClick={() => setNative(false)}>
+            <Icon />
+            {kind === 'model' ? '模型' : kind === 'text' ? '源码' : '原图'}
+          </button>
+          <button aria-pressed={native} className={native ? 'on' : ''} onClick={() => setNative(true)}>
+            <Orbit />
+            原生材质
+          </button>
+        </div>
+        {native && (
+          <small>
+            Bevy · {kind === 'text' ? asset.path.split('.').pop()?.toUpperCase() : 'StandardMaterial'}
+          </small>
+        )}
+      </div>
+      {native ? (
+        <Suspense fallback={loading}>
+          <MaterialPreview
+            {...{ asset, catalog, projectRoot, quote }}
+            initialMaterialIndex={materialIndex}
+          />
+        </Suspense>
+      ) : (
+        <FilePreview {...{ asset, catalog }} />
+      )}
+    </>
+  )
+}
+
+export function FilePreview({ asset, catalog }: PreviewProps) {
   const kind = kindOf(asset)
   const [data, setData] = useState<ArrayBuffer>()
   const [url, setUrl] = useState('')
@@ -66,11 +134,6 @@ export function AssetPreview({ asset, catalog }: PreviewProps) {
         </p>
       </div>
     )
-  const loading = (
-    <div className="assetMessage">
-      <Busy />
-    </div>
-  )
   if (!data) return loading
   const onError = () => fail('无法解码此文件，请检查文件内容和编码格式。')
 

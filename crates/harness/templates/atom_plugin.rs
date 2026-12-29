@@ -22,8 +22,10 @@ impl Plugin for AtomPlugin {
             slots: vec!["Q".into()],
             ..default()
         });
+        if !app.is_plugin_added::<DataRegistryPlugin>() {
+            app.add_plugins(DataRegistryPlugin);
+        }
         app.add_plugins((
-            DataRegistryPlugin,
             AbilitySubsystemPlugin,
             EffectNodeLogPlugin,
             ScriptedAbilityPlugin::new(catalog.clone()),
@@ -114,6 +116,20 @@ mod tests {
 
     #[derive(Component)]
     struct Avatar;
+
+    #[test]
+    fn reuses_the_game_data_registry() {
+        let mut app = App::new();
+        app.add_plugins((
+            MinimalPlugins,
+            AssetPlugin::default(),
+            ScenePlugin,
+            DataRegistryPlugin,
+            AtomPlugin,
+        ));
+        app.update();
+        assert!(app.world().contains_resource::<DataRegistry>());
+    }
 
     #[test]
     fn pulse_loads_casts_and_expires() {

@@ -17,8 +17,8 @@ const MAX_MATCHES: usize = 64;
 
 #[derive(Default, Serialize)]
 pub struct Catalog {
-    paths: Vec<String>,
-    truncated: bool,
+    pub(crate) paths: Vec<String>,
+    pub(crate) truncated: bool,
 }
 
 #[derive(Serialize)]

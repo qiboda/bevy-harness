@@ -5,6 +5,7 @@ import {
   ChartNoAxesCombined,
   FileJson,
   FolderOpen,
+  Mountain,
   PackagePlus,
   Puzzle,
   RefreshCw,
@@ -36,6 +37,7 @@ import './plugins.css'
 type Manager = ReturnType<typeof usePlugins>
 type Apply = (preset: Preset) => void
 const origins = { builtin: '内置', project: '项目', local: '本机' }
+const atomIcons = { ability: Sparkles, data: Table2, terrain: Mountain }
 
 function presetInfo(p: Preset) {
   return [
@@ -307,9 +309,7 @@ export function PluginPage({
               const { manifest, source } = plugin
               const kind = atomPanel(plugin)
               const Icon = kind
-                ? kind === 'ability'
-                  ? Sparkles
-                  : Table2
+                ? atomIcons[kind]
                 : source === 'builtin'
                   ? manifest.presets
                     ? ScanLine
@@ -380,7 +380,11 @@ export function PluginPage({
                 <b>启用后可在本项目中使用</b>
                 <span>
                   {[
-                    atom ? '只读资产面板 · 可单独确认接入游戏' : m.panel?.length && '自定义面板',
+                    atom === 'terrain'
+                      ? '可单独确认接入 3D 游戏'
+                      : atom
+                        ? '只读资产面板 · 可单独确认接入游戏'
+                        : m.panel?.length && '自定义面板',
                     m.presets?.length && m.presets.length + ' 个运行预设',
                   ]
                     .filter(Boolean)
@@ -398,10 +402,10 @@ export function PluginPage({
                   </div>
                 )}
                 {atom && (
-                  <div key={target.key}>
-                    {!showGraph && <AtomInstall {...{ project, target, locked, updated }} />}
-                    <AtomPanel kind={atom} target={target.key} />
-                    {showGraph && <AtomInstall {...{ project, target, locked, updated }} />}
+                  <div key={JSON.stringify([project.root, target.key, atom])}>
+                    {atom === 'ability' && <AtomPanel kind={atom} target={target.key} />}
+                    <AtomInstall plugin={atom} {...{ project, target, locked, updated }} />
+                    {atom === 'data' && <AtomPanel kind={atom} target={target.key} />}
                   </div>
                 )}
                 {!!m.presets?.length && <PluginPresets plugin={current} target={target} apply={apply} />}

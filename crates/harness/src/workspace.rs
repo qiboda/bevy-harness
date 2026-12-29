@@ -73,7 +73,11 @@ pub(crate) fn text_path(path: &Path) -> Result<()> {
     Ok(())
 }
 fn read(path: &Path) -> Result<String> {
-    if path.file_name().is_none_or(|name| name != "Cargo.lock") {
+    // Asset references can be inspected as text without enabling writes to them.
+    let asset = path
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("wesl") || ext.eq_ignore_ascii_case("gltf"));
+    if !asset && path.file_name().is_none_or(|name| name != "Cargo.lock") {
         text_path(path)?;
     }
     let meta = fs::metadata(path)?;
@@ -205,6 +209,14 @@ fn scoped_edits_preserve_original_on_ambiguous_match() {
         "version = 4"
     );
     assert!(edit(root, &json!({"path":"Cargo.lock","before":"4","after":"3"})).is_err());
+    for path in ["lamp.gltf", "lamp.WESL"] {
+        fs::write(root.join(path), "sample").unwrap();
+        assert_eq!(
+            source(root, &json!({"path":path})).unwrap()["text"],
+            "sample"
+        );
+        assert!(edit(root, &json!({"path":path,"before":"sample","after":"new"})).is_err());
+    }
     let create = json!({"path":"src/hero.rs","before":"","after":"abc abc"});
     edit(root, &create).unwrap();
     assert!(edit(root, &create).is_err());

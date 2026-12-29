@@ -166,6 +166,7 @@ export class ChatGPT {
         const detail = [
           fields?.path,
           fields?.target,
+          fields?.plugin,
           fields?.mode,
           fields?.method,
           fields?.view,

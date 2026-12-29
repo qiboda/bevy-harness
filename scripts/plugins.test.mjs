@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import {
   applyPreset,
+  atomConfirmation,
   atomPanel,
   collectPlugins,
   parsePlugin,
@@ -24,15 +25,46 @@ test('内置清单与示例均可通过公开接口加载，ID 不冲突', async
     'src/plugins/frames.json',
     'src/plugins/atom-ability.json',
     'src/plugins/atom-data.json',
+    'src/plugins/atom-terrain.json',
     'examples/plugins/quick-check.json',
   ].map((name) => parsePlugin(readFileSync(new URL('../' + name, import.meta.url), 'utf8')))
   const result = await collectPlugins(manifests, [], { files: [], errors: [] })
   assert.deepEqual(result.errors, [])
-  assert.equal(result.plugins.length, 5)
-  assert.deepEqual(result.plugins.map(atomPanel), [undefined, undefined, 'ability', 'data', undefined])
+  assert.equal(result.plugins.length, 6)
+  assert.deepEqual(result.plugins.map(atomPanel), [
+    undefined,
+    undefined,
+    'ability',
+    'data',
+    'terrain',
+    undefined,
+  ])
   for (const source of ['local', 'project']) {
-    assert.equal(atomPanel({ ...result.plugins[2], source }), undefined)
+    for (const plugin of result.plugins.slice(2, 5)) {
+      assert.equal(atomPanel({ ...plugin, source }), undefined)
+    }
   }
+  assert.equal(atomPanel({ source: 'builtin', manifest: { id: 'atom.other' } }), undefined)
+})
+
+test('接入确认绑定当前预览和入口方式，锁定或计划过期时不能提交', () => {
+  const plan = { state: 'available', automatic: false, token: 'preview' }
+  assert.deepEqual(atomConfirmation(plan, plan, false), { automatic: false, token: 'preview' })
+  const template = { ...plan, automatic: true }
+  assert.deepEqual(atomConfirmation(template, template, false), { automatic: true, token: 'preview' })
+  assert.equal(atomConfirmation(plan, plan, true), undefined)
+  for (const other of [
+    undefined,
+    template,
+    { ...plan, token: 'updated' },
+    { ...plan, state: 'installed' },
+    { ...plan, state: 'unavailable' },
+  ]) {
+    assert.equal(atomConfirmation(other, plan, false), undefined)
+    assert.equal(atomConfirmation(plan, other, false), undefined)
+  }
+  const empty = { ...plan, token: '' }
+  assert.equal(atomConfirmation(empty, empty, false), undefined)
 })
 
 test('模板只替换一层白名单变量，不解析运行时传入的模板', () => {

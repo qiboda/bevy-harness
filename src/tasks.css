@@ -160,6 +160,16 @@ nav button {
   line-height: 1.65;
   margin: 0;
 }
+.workspaceBase,
+.workspaceActions {
+  gap: 10px;
+  justify-content: flex-end;
+}
+.workspaceBase {
+  border: 1px solid var(--edge);
+  border-radius: 7px;
+  padding: 10px 12px;
+}
 .agentWorkspaces {
   display: flex;
   flex: 1;

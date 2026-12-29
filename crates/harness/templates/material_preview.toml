@@ -1,0 +1,31 @@
+[package]
+name = "harness-material-preview"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+bevy = { path = __ENGINE__, default-features = false, features = [
+    "std", "default_app", "multi_threaded", "bevy_window", "bevy_render",
+    "bevy_camera", "bevy_color", "bevy_image", "bevy_core_pipeline", "bevy_mesh",
+    "bevy_mikktspace", "bevy_shader", "bevy_light", "bevy_pbr", "bevy_material",
+    "bevy_gltf", "scene", "png", "jpeg", "webp", "tonemapping_luts", "zstd_rust",
+] }
+image = { version = "0.25", default-features = false, features = ["png"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[profile.dev]
+debug = 0
+
+# Read back and encode a PNG on every edit, while keeping engine builds fast.
+[profile.dev.package.image]
+opt-level = 2
+
+[profile.dev.package.png]
+opt-level = 2
+
+[profile.dev.package.fdeflate]
+opt-level = 2

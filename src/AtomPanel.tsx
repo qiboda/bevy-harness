@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
 import { ChevronLeft, ChevronRight, Network, RefreshCw, Search, Table2 } from 'lucide-react'
-import { AssetPreview } from './AssetPreview'
+import { FilePreview } from './AssetPreview'
 import { fileName, fileSize } from './assets'
 import {
   atomFiles,
@@ -171,7 +171,7 @@ function Preview({ file }: { file: AtomFile }) {
         <TablePreview file={file} />
       ) : (
         <div className="atomSource assetDetail panel">
-          <AssetPreview asset={entry} catalog={catalog} />
+          <FilePreview asset={entry} catalog={catalog} />
         </div>
       )}
     </>

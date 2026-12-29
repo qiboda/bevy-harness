@@ -1,4 +1,7 @@
 //! Read-only previews for the current Cargo package and workspace.
+mod dependencies;
+pub use dependencies::{DependencyGraph, dependencies};
+
 use crate::{project::Project, workspace::resolve};
 use anyhow::{Context, Result, ensure};
 use serde::Serialize;
@@ -158,6 +161,15 @@ pub fn read(project: &Project, target: Option<&str>, path: &str) -> Result<Vec<u
 }
 
 pub(crate) fn read_file(root: &Path, directory: &Path, path: &str) -> Result<Vec<u8>> {
+    let data = read_raw(root, directory, path)?;
+    if format(path).0 == "image/ktx2" {
+        return texture_png(&data);
+    }
+    Ok(data)
+}
+
+// Duplicate detection compares the original bytes, including all KTX2 levels.
+fn read_raw(root: &Path, directory: &Path, path: &str) -> Result<Vec<u8>> {
     ensure!(path.split('/').all(visible), "请使用资产目录内的相对路径");
     let (mime, limit) = format(path);
     ensure!(limit > 0, "暂不支持此格式");
@@ -173,14 +185,11 @@ pub(crate) fn read_file(root: &Path, directory: &Path, path: &str) -> Result<Vec
     if mime == "text/plain" {
         std::str::from_utf8(&data).context("仅支持 UTF-8 文本")?;
     }
-    if mime == "image/ktx2" {
-        return texture_png(&data);
-    }
     Ok(data)
 }
 
 // Decode only the base mip. The same PNG works as a standalone image and a glTF texture.
-fn texture_png(bytes: &[u8]) -> Result<Vec<u8>> {
+pub(crate) fn texture_png(bytes: &[u8]) -> Result<Vec<u8>> {
     use ktx2::{Format, SupercompressionScheme};
     use png::ColorType;
 

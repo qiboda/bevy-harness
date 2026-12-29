@@ -330,7 +330,37 @@ fn parallel_jobs_are_addressed_by_owner_and_id() {
 }
 
 #[test]
-fn independent_copies_are_exclusive_and_preserve_local_changes() {
+fn agent_workspaces_never_copy_an_unversioned_game() {
+    use bevy_harness_core::branches;
+    let parent = tempfile::tempdir().unwrap();
+    let root = parent.path().join("game");
+    fs::create_dir_all(root.join("src")).unwrap();
+    fs::write(
+        root.join("Cargo.toml"),
+        "[package]\nname='game'\nversion='0.1.0'\n[workspace]\n",
+    )
+    .unwrap();
+    fs::write(root.join("src/main.rs"), "fn main(){}").unwrap();
+    let game = Project::load(&root, None).unwrap();
+    assert!(branches::workspace_base(&game).is_err());
+    for result in [
+        branches::create(&game, "alpha"),
+        branches::from_checkpoint(&game, "alpha", "missing"),
+    ] {
+        assert!(result.err().unwrap().to_string().contains("Lore"));
+        assert!(!root.with_file_name("game-agent-alpha").exists());
+    }
+    assert!(!root.join(".lore").exists());
+    assert!(!root.join(".loreignore").exists());
+    assert!(branches::list(&game).unwrap().is_empty());
+    assert!(branches::create(&game, "../escape").is_err());
+    let _lock = branches::edit_lease(&game.root).unwrap();
+    assert!(branches::edit_lease(&game.root).is_err());
+}
+
+#[test]
+#[ignore = "需要本机 Lore CLI 0.16.0"]
+fn lore_workspaces_are_exclusive_and_preserve_local_changes() {
     use bevy_harness_core::branches;
     let parent = tempfile::tempdir().unwrap();
     let root = parent.path().join("game");
@@ -344,6 +374,7 @@ fn independent_copies_are_exclusive_and_preserve_local_changes() {
     .unwrap();
     fs::write(root.join("src/main.rs"), "fn main(){}").unwrap();
     let base = Project::load(&root, None).unwrap();
+    bevy_harness_core::lore::initialize_game(&root).unwrap();
     let a = branches::create(&base, "alpha").unwrap();
     let b = branches::create(&base, "beta").unwrap();
     assert!(branches::create(&base, "alpha").is_err());
@@ -512,10 +543,12 @@ fn document_sidebar_exposes_only_its_file_permissions() {
         assert!(names.contains(&"bevy_read") && names.contains(&"bevy_files"));
         assert_eq!(names.contains(&"bevy_edit"), edit);
         assert!(!names.contains(&"bevy_start"));
+        assert!(!names.contains(&"bevy_atom"));
         assert!(!names.contains(&"bevy_scene"));
         assert!(!names.contains(&"bevy_brp"));
         assert!(!names.contains(&"bevy_lore") && !names.contains(&"bevy_checkpoint"));
         for (name, args) in [
+            ("bevy_atom", json!({"target":"probe/bin/probe"})),
             ("bevy_lore", json!({})),
             ("bevy_checkpoint", json!({"paths":["denied.rs"]})),
             ("bevy_scene", json!({"view":"state"})),
@@ -546,6 +579,65 @@ fn document_sidebar_exposes_only_its_file_permissions() {
     }
     assert!(!tmp.path().join("denied.rs").exists());
     assert!(!tmp.path().join("denied.md").exists());
+}
+
+#[test]
+fn atom_preview_is_read_only_and_validates_its_target_and_plugin() {
+    let (tmp, project) = workspace();
+    let root = tmp.path();
+    let manifest = fs::read(root.join("Cargo.toml")).unwrap();
+    let main = fs::read(root.join("src/main.rs")).unwrap();
+    let mut server = Server {
+        project,
+        runner: Default::default(),
+        port: 15702,
+        control: false,
+        agent_edit: None,
+        documents: Default::default(),
+        lore: None,
+        art: None,
+    };
+    let target = "probe/bin/probe";
+    let call = |server: &mut Server, args: Value| {
+        let msg = server
+            .handle(json!({"id":1,"method":"tools/call","params":{
+                "name":"bevy_atom","arguments":args
+            }}))
+            .unwrap();
+        let result = &msg["result"];
+        (result["isError"] == false).then(|| {
+            serde_json::from_str::<Value>(result["content"][0]["text"].as_str().unwrap()).unwrap()
+        })
+    };
+    for edit in [None, Some(false), Some(true)] {
+        server.agent_edit = edit;
+        let preview = call(&mut server, json!({"target":target})).unwrap();
+        assert_eq!(preview["target"], target);
+        let plugins = preview["plugins"].as_object().unwrap();
+        assert_eq!(plugins.len(), 3);
+        for id in ["ability", "data", "terrain"] {
+            let status = &plugins[id];
+            assert!(status["state"].is_string() && status["message"].is_string());
+            assert!(status["automatic"].is_boolean());
+            assert!(status.get("source").is_none());
+            let one = call(&mut server, json!({"target":target,"plugin":id})).unwrap();
+            assert_eq!(one["plugins"], json!({(id):status}));
+        }
+        for args in [
+            json!({}),
+            json!({"target":"unknown"}),
+            json!({"target":target,"plugin":"other"}),
+            json!({"target":target,"plugin":null}),
+            json!({"target":target,"install":true}),
+            json!({"target":target,"source":"../elsewhere"}),
+        ] {
+            assert!(call(&mut server, args).is_none());
+        }
+    }
+    assert_eq!(fs::read(root.join("Cargo.toml")).unwrap(), manifest);
+    assert_eq!(fs::read(root.join("src/main.rs")).unwrap(), main);
+    assert!(!root.join("plugins").exists());
+    assert!(!root.join("assets").exists());
 }
 
 #[test]

@@ -28,12 +28,13 @@ function emit(kind, text, extra = {}) {
 }
 const actions = {
   bevy_project: '检索工作区',
+  bevy_atom: '预览 ATOM 插件接入',
   bevy_files: '浏览目录',
   bevy_read: '读取文件',
   bevy_source: '读取入口',
   bevy_edit: '编辑文件',
   bevy_lore: '查看本机版本',
-  bevy_checkpoint: '创建副本检查点',
+  bevy_checkpoint: '创建工作区检查点',
   bevy_blender: 'Blender 创作',
   bevy_texture: 'FFmpeg 贴图',
   bevy_computer: '操作 Blender 视口',
@@ -60,6 +61,7 @@ function observe({ method, params }) {
     const details = [
       args.mode,
       args.target,
+      args.plugin,
       args.path,
       args.method,
       args.view,
@@ -111,6 +113,7 @@ async function run(input) {
     String(port),
     ...(input.isolated ? ['--isolated'] : []),
     edit ? '--agent-edit' : '--agent-read',
+    ...(input.atomRoot && !input.documentsOnly ? ['--atom-root', input.atomRoot] : []),
     ...(input.documentsOnly ? ['--documents-only'] : []),
     ...(control ? ['--control'] : []),
     ...(art ? ['--agent-art', target] : []),

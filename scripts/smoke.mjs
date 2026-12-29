@@ -67,12 +67,14 @@ try {
   assert.equal(init.serverInfo.name, 'bevy-harness')
   child.stdin.write('{"jsonrpc":"2.0","method":"notifications/initialized"}\n')
   const { tools } = await rpc('tools/list', {})
-  assert.equal(tools.length, 10)
+  assert.equal(tools.length, 11)
+  assert.ok(tools.some((t) => t.name === 'bevy_atom'))
   assert.ok(tools.some((t) => t.name === 'bevy_scene'))
   assert.ok(tools.some((t) => t.name === 'bevy_regression'))
   assert.ok(tools.some((t) => t.name === 'bevy_screenshot'))
   const methods = tools.find((t) => t.name === 'bevy_brp').inputSchema.properties.method.enum
   assert(methods.includes('schedule.list') && methods.includes('schedule.graph'))
+  assert(methods.includes('assets.inspect'))
   for (const method of ['world.mutate_components', 'world.spawn_entity', 'world.despawn_entity']) {
     assert.equal(methods.includes(method), control)
     if (!control) await assert.rejects(brp(method, {}), /未授权/)
@@ -118,6 +120,23 @@ try {
   const entities = await brp('world.query', { data: { option: ['bevy_ecs::name::Name'] } })
   console.log(entities.length, 'entities', entities.slice(0, 2))
   assert(entities.length > 0)
+  if (process.argv.includes('--assets')) {
+    const rows = await brp('world.query', {
+      data: {},
+      filter: { with: ['bevy_mesh::components::Mesh3d'] },
+    })
+    assert(rows.length > 0)
+    const entity = rows[0].entity
+    const result = await call('bevy_brp', {
+      runId: live.id,
+      method: 'assets.inspect',
+      params: { entity },
+    })
+    assert(result.references.some((r) => r.entity === entity && r.slot === 'mesh' && r.path === null))
+    assert(result.references.some((r) => r.entity === entity && r.slot === 'material'))
+    await assert.rejects(brp('assets.inspect', { path: '../private.png' }), /-32602|relative/)
+    console.log('Read-only asset inspection OK')
+  }
   const summary = await brp('world.summarize')
   console.log('summary', summary.total_entities, summary.total_archetypes)
   const data = await brp('world.inspect', { entity: entities[0].entity, include_relationships: true })

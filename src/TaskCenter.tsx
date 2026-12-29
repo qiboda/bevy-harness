@@ -338,7 +338,7 @@ export function TaskCenter({
       )}
       {remove && (
         <Modal title="移除视觉基准" close={() => setRemove(undefined)} locked={pending}>
-          <p>移除「{remove.name}」的基准图与配置后，历史任务会保留，已生成的独立副本不受影响。</p>
+          <p>移除「{remove.name}」的基准图与配置后，历史任务会保留，已创建的独立工作区不受影响。</p>
           {error && <p className="red">{error}</p>}
           <button className="danger" onClick={del} disabled={pending}>
             移除基准

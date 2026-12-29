@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { FileCode2, FileText, ImageIcon, X } from 'lucide-react'
+import { Box, FileCode2, FileText, ImageIcon, X } from 'lucide-react'
 import type { AgentAttachment, AgentAttachmentInfo } from './types'
 import { fileSize } from './assets'
 import { imageUrl } from './attachments'
@@ -11,7 +11,7 @@ export function AttachmentList({
   remove,
   disabled,
 }: {
-  items: { info: AgentAttachmentInfo; data?: string; sourceLabel?: string }[]
+  items: { info: AgentAttachmentInfo; data?: string; sourceLabel?: string; assetLabel?: string }[]
   remove?: (index: number) => void
   disabled?: boolean
 }) {
@@ -23,7 +23,7 @@ export function AttachmentList({
   if (!items.length) return null
   return (
     <div ref={list} className="attachmentList" aria-label={remove ? '待发送附件' : '已附文件'}>
-      {items.map(({ info, data, sourceLabel }, i) => {
+      {items.map(({ info, data, sourceLabel, assetLabel }, i) => {
         const image = info.mimeType !== 'text/plain'
         const contents = (
           <>
@@ -31,6 +31,8 @@ export function AttachmentList({
               <img src={imageUrl({ info, data })} alt="" draggable={false} />
             ) : image ? (
               <ImageIcon />
+            ) : assetLabel ? (
+              <Box />
             ) : sourceLabel ? (
               <FileCode2 />
             ) : (
@@ -39,7 +41,7 @@ export function AttachmentList({
             <span className="ellipsis">
               {info.name}
               <small>
-                {sourceLabel && '代码引用 · '}
+                {sourceLabel && (assetLabel || '代码引用') + ' · '}
                 {fileSize(info.bytes)}
               </small>
             </span>

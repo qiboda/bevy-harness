@@ -58,6 +58,7 @@ if (!live && !art) {
     ['bevy_edit', { path: '规则.md', before: '旧版', after: '草稿' }],
     ['bevy_read', { path: '规则.md' }],
     ['bevy_edit', { path: '规则.md', before: '草稿', after: '旧版' }],
+    ['bevy_atom', { target }],
   )
 }
 if (art) {
@@ -94,6 +95,7 @@ const server = createServer(async (req, res) => {
     let raw = ''
     for await (const chunk of req) raw += chunk
     const body = JSON.parse(raw)
+    assert.doesNotMatch(raw, /private-atom-root|--atom-root/)
     assert.equal(body.model, model)
     // DSH appends a replacement system section to the conversation on permission changes.
     const context = JSON.stringify([body.system, body.messages])
@@ -116,9 +118,12 @@ const server = createServer(async (req, res) => {
     if (!step || second) console.log(req.url, names)
     if (!art && second) {
       assert.ok(instructions.includes('document sidebar'))
+      assert.ok(!names.some((n) => n.endsWith('bevy_atom')))
       assert.ok(!names.some((n) => n.endsWith('bevy_start') || n.endsWith('bevy_brp')))
       assert.ok(!names.some((n) => n.endsWith('bevy_scene')))
     } else {
+      assert.ok(names.some((n) => n.endsWith('bevy_atom')))
+      assert.ok(instructions.includes('bevy_atom'))
       assert.ok(names.some((n) => n.endsWith('bevy_scene')))
       assert.ok(instructions.includes('bevy_scene'))
       assert.ok(instructions.includes('Scene control is disabled'))
@@ -145,7 +150,11 @@ const server = createServer(async (req, res) => {
       const result = body.messages.at(-1).content.find((c) => c.type === 'tool_result')
       assert.ok(result && !result.is_error, JSON.stringify(result).slice(0, 400))
       const payload = JSON.parse(result.content[0].text)
-      if (!live && !art && step >= 5) {
+      if (operations[step - 1][0] === 'bevy_atom') {
+        assert.equal(payload.target, target)
+        assert.deepEqual(Object.keys(payload.plugins).sort(), ['ability', 'data', 'terrain'])
+        for (const status of Object.values(payload.plugins)) assert.ok(!('source' in status))
+      } else if (!live && !art && step >= 5) {
         assert.equal(payload.pendingReview, step < 7)
         if (step === 5) assert.equal(payload.saved, false)
         if (step === 6) assert.equal(payload.text, '草稿')
@@ -265,6 +274,7 @@ async function run(sessionId) {
     JSON.stringify({
       project,
       home,
+      atomRoot: join(temp, 'private-atom-root'),
       exe,
       target,
       port: 15702,

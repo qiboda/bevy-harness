@@ -5,7 +5,7 @@ use bevy_harness_core::{
     analyzer::{Analyzer, Navigation, Query, Symbol},
     assets, branches, brp as remote,
     engine::{self, Engine, EngineMode, EngineSwitch, Game},
-    foam, lore, mcp, perfetto, plugins,
+    foam, lore, material, mcp, perfetto, plugins,
     project::{Project, Toolchain},
     regression, review,
     runner::{self, Report, Spec, Summary},
@@ -37,6 +37,7 @@ struct Desktop {
     analyzer: Mutex<Arc<Analyzer>>,
     repair: Mutex<Option<Arc<Game>>>,
     runner: Arc<Tasks>,
+    materials: material::Previews,
     agent: agent::Agent,
 }
 impl Desktop {
@@ -45,6 +46,7 @@ impl Desktop {
     }
 
     fn replace_project(&self, current: &mut Option<Arc<Project>>, next: Arc<Project>) {
+        self.materials.cancel(None);
         self.reset_analyzer();
         *current = Some(next);
     }
@@ -72,10 +74,10 @@ impl Desktop {
             .ok_or_else(|| "请先打开项目".into())
     }
 
-    fn source_project(&self, root: PathBuf) -> Response<Arc<Project>> {
+    fn project_at(&self, root: PathBuf) -> Response<Arc<Project>> {
         let project = self.project()?;
         if project.root != root {
-            return Err("项目已切换，请重新打开源码".into());
+            return Err("项目已切换，请重试".into());
         }
         Ok(project)
     }
@@ -130,6 +132,7 @@ async fn environment(app: tauri::AppHandle) -> Response<Value> {
     let desktop = app.state::<Desktop>();
     // A reloaded WebView has neither the old navigation history nor consent to run macros.
     desktop.reset_analyzer();
+    desktop.materials.cancel(None);
     let active = desktop.active_workspace();
     let exe = env::current_exe().map_err(|e| e.to_string())?;
     let engine = shared_engine().map_err(message)?;
@@ -368,6 +371,15 @@ async fn agent_copies(state: State<'_, Desktop>) -> Response<Vec<branches::CopyI
     background(move || branches::list(&p)).await
 }
 
+#[tauri::command]
+async fn agent_workspace_base(
+    state: State<'_, Desktop>,
+    root: PathBuf,
+) -> Response<branches::WorkspaceBase> {
+    let p = state.project_at(root)?;
+    background(move || branches::workspace_base(&p)).await
+}
+
 fn lore_scope(state: &Desktop, root: PathBuf, lane: Option<String>) -> Response<PathBuf> {
     let p = state.project()?;
     if p.root != root {
@@ -418,6 +430,43 @@ async fn lore_commit(
     .await
 }
 #[tauri::command]
+async fn lore_compare(
+    state: State<'_, Desktop>,
+    root: PathBuf,
+    lane: String,
+) -> Response<lore::merge::Preview> {
+    let project = state.project_at(root)?;
+    background(move || lore::merge::compare(&project, &lane)).await
+}
+
+#[tauri::command]
+async fn lore_merge(
+    app: tauri::AppHandle,
+    state: State<'_, Desktop>,
+    root: PathBuf,
+    lane: String,
+    expected: lore::merge::Expected,
+    resolutions: Vec<lore::merge::Resolution>,
+    message: String,
+) -> Response<String> {
+    let project = state.project_at(root)?;
+    background(move || {
+        let state = app.state::<Desktop>();
+        let current = state.project.lock().unwrap();
+        anyhow::ensure!(
+            current.as_ref().is_some_and(|p| Arc::ptr_eq(p, &project))
+                && !state.runner.busy()
+                && !state.agent.busy(),
+            "项目已切换或正在执行任务，请停止任务后重新对比"
+        );
+        let revision = lore::merge::apply(&project, &lane, &expected, &resolutions, &message)?;
+        state.reset_analyzer();
+        Ok(revision)
+    })
+    .await
+}
+
+#[tauri::command]
 async fn lore_fork(
     state: State<'_, Desktop>,
     root: PathBuf,
@@ -442,11 +491,16 @@ async fn lore_diff(
     background(move || lore::diff(&dir, path.as_deref(), revision.as_deref())).await
 }
 #[tauri::command]
-async fn agent_project(key: String, create: bool, state: State<'_, Desktop>) -> Response<Project> {
-    let p = state.project()?;
+async fn agent_project(
+    root: PathBuf,
+    key: String,
+    create: Option<branches::WorkspaceBase>,
+    state: State<'_, Desktop>,
+) -> Response<Project> {
+    let p = state.project_at(root)?;
     background(move || {
-        if create {
-            branches::create(&p, &key)?;
+        if let Some(expected) = create {
+            branches::create_at(&p, &key, &expected)?;
         }
         branches::open(&p, &key)
     })
@@ -469,7 +523,7 @@ async fn source(target: String, state: State<'_, Desktop>) -> Response<String> {
 }
 #[tauri::command]
 async fn source_files(root: PathBuf, state: State<'_, Desktop>) -> Response<source::Catalog> {
-    let project = state.source_project(root)?;
+    let project = state.project_at(root)?;
     background(move || source::list(&project.root)).await
 }
 #[tauri::command]
@@ -514,7 +568,7 @@ async fn source_definitions(
     symbol: String,
     state: State<'_, Desktop>,
 ) -> Response<source::Definitions> {
-    let project = state.source_project(root)?;
+    let project = state.project_at(root)?;
     background(move || source::definitions(&project, &path, &symbol)).await
 }
 #[tauri::command]
@@ -526,21 +580,20 @@ async fn list_plugins(state: State<'_, Desktop>) -> Response<plugins::PluginCata
 async fn atom_status(
     root: PathBuf,
     target: String,
+    plugin: String,
     state: State<'_, Desktop>,
 ) -> Response<plugins::atom::Status> {
-    let project = state.project()?;
-    background(move || {
-        anyhow::ensure!(project.root == root, "项目已切换，请重试");
-        Ok(plugins::atom::status(&project, &target))
-    })
-    .await
+    let project = state.project_at(root)?;
+    background(move || Ok(plugins::atom::status(&project, &target, &plugin))).await
 }
 #[tauri::command]
 async fn install_atom(
     app: tauri::AppHandle,
     root: PathBuf,
     target: String,
+    plugin: String,
     automatic: bool,
+    token: String,
 ) -> Response<Value> {
     background(move || {
         let state = app.state::<Desktop>();
@@ -551,7 +604,9 @@ async fn install_atom(
             !state.runner.busy() && !state.agent.busy(),
             "请先停止运行中的任务"
         );
-        let next = Arc::new(plugins::atom::install(project, &target, automatic)?);
+        let next = Arc::new(plugins::atom::install(
+            project, &target, &plugin, automatic, &token,
+        )?);
         let data = json!(next.as_ref());
         state.replace_project(&mut current, next);
         Ok(data)
@@ -666,6 +721,14 @@ async fn atom_table(
     background(move || plugins::atom::table(&project, target.as_deref(), &path)).await
 }
 #[tauri::command]
+async fn asset_dependencies(
+    target: Option<String>,
+    state: State<'_, Desktop>,
+) -> Response<assets::DependencyGraph> {
+    let project = state.project()?;
+    background(move || assets::dependencies(&project, target.as_deref())).await
+}
+#[tauri::command]
 async fn read_asset(
     target: Option<String>,
     path: String,
@@ -677,6 +740,47 @@ async fn read_asset(
         .map(tauri::ipc::Response::new)
 }
 #[tauri::command]
+async fn model_materials(
+    target: Option<String>,
+    path: String,
+    state: State<'_, Desktop>,
+) -> Response<Vec<material::gltf::Material>> {
+    let project = state.project()?;
+    background(move || material::gltf::list(&project, target.as_deref(), &path)).await
+}
+
+#[tauri::command]
+async fn preview_material(
+    id: String,
+    session: String,
+    target: Option<String>,
+    spec: material::MaterialSpec,
+    state: State<'_, Desktop>,
+) -> Response<tauri::ipc::Response> {
+    let (project, preview) = {
+        let current = state.project.lock().unwrap();
+        let project = current.clone().ok_or("请先打开项目")?;
+        (project, state.materials.begin(id).map_err(message)?)
+    };
+    background(move || {
+        preview.render(
+            &project,
+            &shared_engine()?,
+            target.as_deref(),
+            &session,
+            spec,
+        )
+    })
+    .await
+    .map(tauri::ipc::Response::new)
+}
+
+#[tauri::command]
+fn cancel_material_preview(id: String, state: State<Desktop>) {
+    state.materials.cancel(Some(&id));
+}
+
+#[tauri::command]
 async fn screenshot(
     port: u16,
     run_id: Option<String>,
@@ -686,7 +790,7 @@ async fn screenshot(
     state: State<'_, Desktop>,
 ) -> Response<Picture> {
     if lane.is_some() && id.is_none() {
-        return Err("请指定副本的历史截图".into());
+        return Err("请指定工作区的历史截图".into());
     }
     let root = state.scope(lane.as_deref())?;
     let runner = state.runner.clone();
@@ -726,8 +830,8 @@ fn main() {
             let mut args = env::args().skip(2);
             let path = args
                 .next()
-                .context("用法 --agent-copy <项目根目录> <副本名>")?;
-            let key = args.next().context("请指定副本名")?;
+                .context("用法 --agent-copy <Lore 项目根目录> <工作区名>")?;
+            let key = args.next().context("请指定工作区名")?;
             anyhow::ensure!(args.next().is_none(), "多余的参数");
             let p = Project::load(&PathBuf::from(path), None)?;
             branches::create(&p, &key)
@@ -779,10 +883,13 @@ fn main() {
             approve_baseline,
             remove_baseline,
             agent_copies,
+            agent_workspace_base,
             lore_status,
             lore_init,
             lore_commit,
             lore_diff,
+            lore_compare,
+            lore_merge,
             lore_fork,
             agent_project,
             agent::active_agents,
@@ -807,7 +914,11 @@ fn main() {
             perfetto_trace,
             export_trace,
             list_assets,
+            asset_dependencies,
             read_asset,
+            model_materials,
+            preview_material,
+            cancel_material_preview,
             atom_table,
             agent::chatgpt_login,
             agent::art_status,
@@ -826,6 +937,7 @@ fn main() {
         .expect("无法启动 Bevy Harness")
         .run(|app, event| {
             if let tauri::RunEvent::Exit = event {
+                app.state::<Desktop>().materials.cancel(None);
                 app.state::<Desktop>().analyzer.lock().unwrap().stop();
                 app.state::<Desktop>().agent.shutdown();
                 app.state::<Desktop>().runner.shutdown()
@@ -852,7 +964,7 @@ mod tests {
         let project = Project::load(dir.path(), None)?;
         let root = project.root.clone();
         *desktop.project.lock().unwrap() = Some(Arc::new(project));
-        assert!(desktop.source_project(root.join("other")).is_err());
+        assert!(desktop.project_at(root.join("other")).is_err());
         let (_, previous) = desktop.language_service(root.clone()).unwrap();
         desktop.reset_analyzer();
         let (_, next) = desktop.language_service(root).unwrap();

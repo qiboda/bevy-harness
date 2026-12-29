@@ -10,7 +10,8 @@ import {
   ArrowUpRight,
   Network,
 } from 'lucide-react'
-import { rpc, type Connection } from './types'
+import { rpc, type AssetLocation, type Connection } from './types'
+import { EntityAssets } from './RuntimeAssets'
 import { CopyButton, Busy, Modal } from './ui'
 import { EntityTree } from './EntityTree'
 import { action, copy, useContextMenu } from './ContextMenu'
@@ -82,12 +83,23 @@ function Values({ data, edit }: { data: Data; edit: (v: Field) => void }) {
   return <pre>{raw != null ? JSON.stringify(raw, null, 2) : (data.value ?? 'null')}</pre>
 }
 
-export function Inspector({ port }: { port: Connection }) {
+type OpenAsset = (location: AssetLocation) => void
+export function Inspector({
+  port,
+  initialEntity,
+  openAsset,
+}: {
+  port: Connection
+  initialEntity?: string
+  openAsset: OpenAsset
+}) {
   const [tree, setTree] = useState(() => buildHierarchy([]))
-  const [selection, setSelection] = useState({ id: '', search: '', component: '' })
+  const [selection, setSelection] = useState({ id: initialEntity ?? '', search: '', component: '' })
   const [find, query] = useState('')
   const visible = useMemo(() => filterHierarchy(tree, find), [tree, find])
-  const current = selectedNode(tree, visible, selection, find)
+  const missing =
+    !!initialEntity && selection.id === initialEntity && !tree.nodes.has(initialEntity) && !visible
+  const current = missing ? undefined : selectedNode(tree, visible, selection, find)
   const select = useCallback(
     (id: string) => setSelection({ id, search: find, component: tree.component }),
     [find, tree.component],
@@ -99,7 +111,9 @@ export function Inspector({ port }: { port: Connection }) {
   const [stats, setStats] = useState<number>()
   const [match, setMatch] = useState('')
   const [filter, setFilter] = useState('')
-  const [reveal, setReveal] = useState<{ id: string }>()
+  const [reveal, setReveal] = useState<{ id: string } | undefined>(() =>
+    initialEntity ? { id: initialEntity } : undefined,
+  )
   const [legacy, setLegacy] = useState(false)
   const [types, setTypes] = useState<RelationTypes>()
   const [schemaError, setSchemaError] = useState(false)
@@ -234,14 +248,17 @@ export function Inspector({ port }: { port: Connection }) {
             <EntityDetails
               key={current.id}
               node={current}
+              openAsset={openAsset}
               {...{ port, tick, live, jump, reload, tree, types, setLegacy, schemaError }}
             />
           ) : (
             <div className="inspect">
               <p>
-                {!loading && match
-                  ? '没有匹配的实体，请检查组件类型路径或搜索条件。'
-                  : '选择左侧实体查看组件'}
+                {!loading && missing
+                  ? '当前实例已找不到实体 ' + initialEntity + '，请刷新或重新选择。'
+                  : !loading && match
+                    ? '没有匹配的实体，请检查组件类型路径或搜索条件。'
+                    : '选择左侧实体查看组件'}
               </p>
             </div>
           )}
@@ -253,6 +270,7 @@ export function Inspector({ port }: { port: Connection }) {
 
 function EntityDetails({
   node,
+  openAsset,
   port,
   live,
   tick,
@@ -264,6 +282,7 @@ function EntityDetails({
   reload,
 }: {
   node: EntityNode
+  openAsset: OpenAsset
   port: Connection
   live: boolean
   tick: number
@@ -339,6 +358,7 @@ function EntityDetails({
               <CopyButton text={node.kindName} title="复制完整名称" />
             </div>
           )}
+          <EntityAssets connection={port} entity={id} {...{ tick, live, openAsset }} />
           {relations.length > 0 && (
             <details open className="relations">
               <summary>

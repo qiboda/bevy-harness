@@ -1,5 +1,6 @@
 import { invoke } from '@tauri-apps/api/core'
 export { invoke }
+export type { MergeFile, MergePreview, MergeExpected, MergeResolution } from './loreMerge'
 export type Target = {
   key: string
   package: string
@@ -16,6 +17,7 @@ export type Target = {
   trace: string | null
 }
 export type Chain = 'default' | 'stable' | 'nightly'
+export type WorkspaceBase = { repository: string; branch: string; revision: string }
 export type SourceCatalog = { paths: string[]; truncated: boolean }
 export type SourceDefinition = {
   path: string
@@ -53,6 +55,12 @@ export type AtomStatus = {
   automatic: boolean
   message: string
   source: string | null
+  version: string
+  requires: string[]
+  crates: string[]
+  entry: string
+  files: string[]
+  token: string
 }
 export type AssetEntry = { path: string; bytes: number; mime: string; limit: number }
 export type AssetCatalog = {
@@ -61,8 +69,67 @@ export type AssetCatalog = {
   entries: AssetEntry[]
   truncated: boolean
 }
+export type AssetEdge = {
+  from: string
+  to: string
+  kind: 'image' | 'buffer' | 'shader' | 'rust'
+  line: number | null
+  label: string | null
+  material: number | null
+  slot: string | null
+  missing: boolean
+}
+export type DependencyGraph = {
+  edges: AssetEdge[]
+  materials: { path: string; index: number; name: string }[]
+  duplicates: string[][]
+  issues: { path: string; message: string }[]
+  truncated: boolean
+}
+export type RuntimeAsset = {
+  entity: string
+  name: string | null
+  component: string
+  slot: string
+  path: string | null
+  label: string | null
+  material_index: number | null
+}
+export type AssetUsage = { references: RuntimeAsset[]; truncated: boolean }
+export type AssetLocation = { path: string; material?: number }
 export const readAsset = (target: string | null, path: string) =>
   invoke<ArrayBuffer>('read_asset', { target, path })
+export type MaterialSpec = {
+  shape: 'sphere' | 'cube' | 'plane' | 'model'
+  yaw: number
+  pitch: number
+  zoom: number
+  light: 'studio' | 'warm' | 'cool'
+  baseColor: string
+  metallic: number
+  roughness: number
+  uvScale: number
+  baseTexture: string | null
+  normalTexture: string | null
+  metallicRoughnessTexture: string | null
+  occlusionTexture: string | null
+  emissiveTexture: string | null
+  shader: string | null
+  model?: string
+  materialIndex?: number
+}
+export type ModelMaterial = {
+  index: number
+  name: string
+  baseColor: string
+  metallic: number
+  roughness: number
+  baseTexture: boolean
+  normalTexture: boolean
+  metallicRoughnessTexture: boolean
+  occlusionTexture: boolean
+  emissiveTexture: boolean
+}
 export type Project = {
   root: string
   name: string

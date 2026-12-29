@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import {
   Check,
   FileDiff,
   MessageSquareQuote,
   GitBranch,
+  GitMerge,
   GitCommitHorizontal,
   History,
   RefreshCw,
@@ -22,6 +23,7 @@ type Copy = { key: string; root: string }
 const actions: Record<string, string> = { add: '新增', modify: '修改', delete: '删除', rename: '重命名' }
 const install = 'npm run lore:install'
 const maxFiles = 4096
+const LoreMerge = lazy(() => import('./LoreMergePanel'))
 
 type Quote = (quotes: SourceQuote[]) => void
 
@@ -112,10 +114,16 @@ export function LorePage({
   project,
   updateVersion,
   quote,
+  mergeBusy,
+  setMerging,
+  reloadProject,
 }: {
   project: Project
   updateVersion: (root: string, branch: string, revision: string) => void
   quote: Quote
+  mergeBusy: boolean
+  setMerging: (value: boolean) => void
+  reloadProject: () => void
 }) {
   const [copies, list] = useState<Copy[]>([])
   const [copiesError, failCopies] = useState('')
@@ -129,6 +137,7 @@ export function LorePage({
   const [checked, select] = useState(() => new Set<string>())
   const [message, edit] = useState('')
   const [recover, setRecover] = useState(false)
+  const [comparing, compare] = useState(false)
   const [name, rename] = useState('')
   const scope = { root: project.root, lane: lane || null }
   const directory = lane ? copies.find((c) => c.key === lane)?.root : project.root
@@ -138,6 +147,7 @@ export function LorePage({
   const switchWorkspace = (key: string) => {
     // Clear the old selection before rendering any requests for the new workspace.
     update(undefined)
+    notify('')
     preview(undefined)
     edit('')
     choose(key)
@@ -161,7 +171,7 @@ export function LorePage({
         if (!ignore) list(items)
       })
       .catch((e) => {
-        if (!ignore) failCopies('无法读取副本列表 · ' + String(e))
+        if (!ignore) failCopies('无法读取工作区列表 · ' + String(e))
       })
     return () => {
       ignore = true
@@ -172,7 +182,6 @@ export function LorePage({
     let ignore = false
     wait(true)
     fail('')
-    notify('')
     preview(undefined)
     select(new Set())
     update(undefined)
@@ -237,6 +246,30 @@ export function LorePage({
     }
   }
 
+  if (comparing) {
+    return (
+      <section className="page lorePage">
+        <Suspense fallback={<Busy />}>
+          <LoreMerge
+            root={project.root}
+            copies={copies}
+            initialLane={lane}
+            close={() => compare(false)}
+            busy={mergeBusy}
+            setMerging={setMerging}
+            merged={(result) => {
+              compare(false)
+              switchWorkspace('')
+              notify(result)
+              refresh((n) => n + 1)
+              reloadProject()
+            }}
+          />
+        </Suspense>
+      </section>
+    )
+  }
+
   return (
     <section className="page lorePage">
       <div className="heading">
@@ -251,7 +284,7 @@ export function LorePage({
           <option value="">主项目</option>
           {copies.map((c) => (
             <option key={c.key} value={c.key}>
-              副本 · {c.key}
+              工作区 · {c.key}
             </option>
           ))}
         </select>
@@ -272,13 +305,26 @@ export function LorePage({
             <Check /> {notice}
           </small>
         )}
-        <button className="secondary" onClick={() => refresh((n) => n + 1)} disabled={busy}>
+        {!!copies.length && (
+          <button className="secondary" onClick={() => compare(true)} disabled={busy}>
+            <GitMerge />
+            分支合并
+          </button>
+        )}
+        <button
+          className="secondary"
+          onClick={() => {
+            notify('')
+            refresh((n) => n + 1)
+          }}
+          disabled={busy}
+        >
           {busy ? <Busy /> : <RefreshCw />}刷新
         </button>
       </div>
       {recover && (
         <Modal
-          title="从检查点恢复到新副本"
+          title="从检查点恢复到新工作区"
           close={() => {
             setRecover(false)
             fail('')
@@ -294,10 +340,11 @@ export function LorePage({
           >
             <p>
               将主项目检查点 <code>{view?.revision?.slice(0, 10)}</code>{' '}
-              恢复到同级新目录，保留当前目录及未提交修改。之后可在 Agent 页打开副本。
+              恢复到同级新目录，保留当前目录及未提交修改。新工作区使用独立的 Lore 分支，可在 Agent
+              页打开。
             </p>
             <label>
-              副本名称
+              工作区名称
               <input
                 autoFocus
                 required
@@ -318,7 +365,7 @@ export function LorePage({
               </span>
             )}
             <button className="primary" disabled={busy || !name}>
-              {busy ? <Busy /> : <FolderPlus />}恢复到新副本
+              {busy ? <Busy /> : <FolderPlus />}恢复到新工作区
             </button>
           </form>
         </Modal>
@@ -354,7 +401,9 @@ export function LorePage({
             <GitBranch className="accent" />
             在此工作区启用 Lore
           </h2>
-          <p>勾选变更文件，保存为本机检查点，随时查看版本间的差异。主项目和副本使用独立分支。</p>
+          <p>
+            勾选变更文件，保存为本机检查点，随时查看版本间的差异。新建的 Agent 工作区各自使用独立分支。
+          </p>
           <code>{directory}</code>
           <p>仅在本机初始化，不覆盖已有配置。工作台不会自动上传项目或版本历史。</p>
           <button className="primary" disabled={busy || blocked} onClick={save}>
@@ -466,7 +515,7 @@ export function LorePage({
                   }}
                 >
                   <FolderPlus />
-                  恢复到新副本
+                  恢复到新工作区
                 </button>
               )}
             </div>

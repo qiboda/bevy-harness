@@ -186,7 +186,7 @@ export function DocumentReviewPanel({ current, items, open, resolved }: Props) {
         >
           {items.map((row) => (
             <option key={row.id} value={row.id}>
-              {row.lane ? '副本 ' + row.lane : '主项目'} · {row.path}
+              {row.lane ? '工作区 ' + row.lane : '主项目'} · {row.path}
               {row.created ? '（新建）' : ''}
             </option>
           ))}
@@ -210,7 +210,7 @@ export function DocumentReviewPanel({ current, items, open, resolved }: Props) {
           {busy
             ? 'Agent 工作中，完成后可操作'
             : lane
-              ? '仅影响副本 ' + lane
+              ? '仅影响工作区 ' + lane
               : items.length > 1
                 ? '仅处理当前文档'
                 : '尚未写入主项目'}

@@ -1,0 +1,243 @@
+.materialBar,
+.materialActions {
+  flex: none;
+  background: var(--surface);
+  padding: 8px 14px;
+}
+.materialBar {
+  justify-content: space-between;
+  border-bottom: 1px solid var(--edge);
+}
+.materialBar .segment button {
+  height: 26px;
+  padding: 0 10px;
+}
+.materialBar small {
+  font: 12px var(--mono);
+}
+.materialBody {
+  flex: 1;
+  display: grid;
+  min-height: 0;
+  grid-template-rows: minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) clamp(206px, 33%, 280px);
+}
+.materialStage {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 0;
+  padding: 16px;
+  background: radial-gradient(ellipse at center, #202932, #11161b 80%);
+  text-align: center;
+}
+.materialStage > svg {
+  width: 36px;
+  height: 36px;
+  color: var(--mint);
+  stroke-width: 1.35;
+  margin-bottom: 4px;
+}
+.materialStage p {
+  font-size: 13px;
+  line-height: 1.8;
+}
+.materialStage pre {
+  width: 100%;
+  text-align: left;
+  font-size: 12px;
+}
+.materialStage img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  /* Match the tone-mapped background around the square Bevy render. */
+  background: #0a1625;
+}
+.materialBody .materialStage img {
+  cursor: grab;
+  touch-action: none;
+}
+.materialBody .materialStage img:active {
+  cursor: grabbing;
+}
+.materialHint {
+  position: absolute;
+  bottom: 10px;
+  padding: 3px 9px;
+  border-radius: 6px;
+  background: #0a101aca;
+  pointer-events: none;
+  color: var(--sub);
+}
+.materialHint.gesture {
+  animation: materialHintFade 300ms 3s forwards;
+}
+.materialStage img:active + .materialHint.gesture {
+  visibility: hidden;
+}
+@keyframes materialHintFade {
+  to {
+    opacity: 0;
+  }
+}
+.materialFailure {
+  position: relative;
+  background: #161a21ed;
+  border-radius: 6px;
+  padding: 10px;
+  max-height: 100%;
+}
+.materialSettings {
+  min-width: 0;
+  background: var(--surface);
+  border-left: 1px solid var(--edge);
+  padding: 14px;
+  font-size: 12px;
+  color: var(--sub);
+}
+.materialSettings > * + * {
+  margin-top: 10px;
+}
+.materialSettings select {
+  width: 100%;
+  padding: 4px 6px;
+  text-overflow: ellipsis;
+  color: var(--text);
+}
+.materialSettings strong,
+.materialSettings small {
+  display: block;
+}
+.materialSettings strong {
+  border-top: 1px solid var(--edge);
+  padding-top: 12px;
+  color: var(--text);
+  font-size: 13px;
+}
+.materialSettings code,
+.materialSlider output {
+  font: 12px var(--mono);
+}
+.materialSlider {
+  display: grid;
+  grid-template-columns: 49px minmax(0, 1fr) 38px;
+  gap: 6px;
+  align-items: center;
+}
+.materialSlider input {
+  accent-color: var(--mint);
+  cursor: pointer;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+}
+.materialSlider input:focus-visible {
+  outline: 1px solid var(--mint);
+}
+.materialSlider output {
+  text-align: right;
+}
+.materialColor input {
+  flex: 1;
+  cursor: pointer;
+  height: 26px;
+  padding: 0 3px;
+  margin-left: 6px;
+}
+.materialTexture {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+}
+.materialActions {
+  border-top: 1px solid var(--edge);
+}
+.materialActions button {
+  font-size: 13px;
+  height: 32px;
+}
+.materialActions label {
+  gap: 6px;
+  white-space: nowrap;
+  font-size: 13px;
+  cursor: pointer;
+}
+.materialActions > .spin {
+  color: var(--mint);
+}
+.materialPresets {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 14px;
+}
+.materialPresets form {
+  margin-top: 0;
+}
+.materialPresets .scroll {
+  max-height: 38vh;
+}
+.materialPresets .scroll .row {
+  padding: 8px 0;
+  border-top: 1px solid var(--edge);
+}
+.materialPresets .scroll button {
+  height: 30px;
+  font-size: 13px;
+}
+.materialScene {
+  flex: 1;
+}
+.materialSceneControls,
+.materialSceneNotice {
+  flex: none;
+  padding: 12px 16px;
+  background: var(--surface);
+}
+.materialSceneControls label {
+  white-space: nowrap;
+}
+.materialSceneControls select {
+  text-overflow: ellipsis;
+  font: 13px var(--mono);
+  height: 37px;
+}
+.materialSceneControls input {
+  width: 104px;
+  height: 37px;
+}
+.materialSceneNotice {
+  padding-top: 0;
+  font-size: 13px;
+}
+.materialScene .materialStage:has(img) {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr);
+  padding: 0 0 8px;
+  background: var(--surface);
+}
+.materialScene .materialStage img {
+  position: static;
+  min-height: 0;
+  background: #0d1014;
+}
+@media (max-width: 1100px) {
+  .materialBar,
+  .materialActions,
+  .materialSettings {
+    padding-inline: 10px;
+  }
+  .materialActions {
+    gap: 6px;
+  }
+  .materialActions button:not(.icon) {
+    padding-inline: 9px;
+  }
+}

@@ -1,7 +1,7 @@
-//! Independent sibling copies retain relative path dependencies without touching user Git state.
+//! Agent workspaces are separate branches and instances of the game's local Lore repository.
 use crate::{engine::PROJECT_ENGINE, lore, project::Project, regression, runner::archive};
 use anyhow::{Context, Result, ensure};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::{
     fs::{self, File},
     path::{Path, PathBuf},
@@ -11,6 +11,15 @@ use std::{
 pub struct CopyInfo {
     pub key: String,
     pub root: PathBuf,
+}
+
+/// Displayed before creation. Only compare this with a fresh local scan, never
+/// use identifiers provided by the WebView as arguments to Lore.
+#[derive(Debug, Deserialize, PartialEq, Serialize)]
+pub struct WorkspaceBase {
+    repository: String,
+    branch: String,
+    revision: String,
 }
 
 // Only one agent can own write access to a given checkout, even across desktops.
@@ -25,7 +34,7 @@ pub fn edit_lease(root: &Path) -> Result<File> {
         .open(dir.join("editor.lock"))?;
     lease
         .try_lock()
-        .context("此工作区已有 Agent 正在编辑，请使用独立副本")?;
+        .context("此工作区已有 Agent 正在编辑，请使用其他工作区")?;
     Ok(lease)
 }
 
@@ -36,7 +45,7 @@ fn destination(root: &Path, key: &str) -> Result<CopyInfo> {
             && key
                 .chars()
                 .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '-' | '_')),
-        "副本名称可使用 1 到 36 个小写字母、数字、连字符或下划线"
+        "工作区名称可使用 1 到 36 个小写字母、数字、连字符或下划线"
     );
     let mut name = root.file_name().context("项目需要有父目录")?.to_owned();
     name.push(format!("-agent-{key}"));
@@ -53,41 +62,35 @@ fn plain(path: &Path) -> Result<fs::Metadata> {
         use std::os::windows::fs::MetadataExt;
         ensure!(
             m.file_attributes() & 0x400 == 0,
-            "副本不支持重解析点 · {}",
+            "工作区不支持重解析点 · {}",
             path.display()
         );
     }
     ensure!(
         m.is_file() || m.is_dir(),
-        "副本不支持链接或特殊文件 · {}",
+        "工作区不支持链接或特殊文件 · {}",
         path.display()
     );
     Ok(m)
 }
 
-fn copy_tree(from: &Path, to: &Path, engine: bool) -> Result<()> {
+// A project-local engine lives outside Lore. Never use this for the game itself.
+fn copy_engine_sources(from: &Path, to: &Path) -> Result<()> {
     for entry in fs::read_dir(from)? {
         let entry = entry?;
         let name = entry.file_name();
-        let lower = name.to_string_lossy().to_ascii_lowercase();
-        if lower.starts_with('.') && lower != ".bevy-harness"
-            || matches!(
-                lower.as_str(),
-                "target" | "node_modules" | "dist" | "engines" | "credentials" | "credentials.toml"
-            )
-            || lower.ends_with(".pem")
-            || lower.ends_with(".key")
-        {
+        let file = name.to_string_lossy();
+        if file.starts_with('.') {
             continue;
         }
         let meta = plain(&entry.path())?;
-        if engine && !lore::allowed(from, &name.to_string_lossy()) {
+        if !lore::allowed(from, &file) {
             continue;
         }
         let dest = to.join(name);
         if meta.is_dir() {
             fs::create_dir(&dest)?;
-            copy_tree(&entry.path(), &dest, engine)?;
+            copy_engine_sources(&entry.path(), &dest)?;
         } else {
             fs::copy(entry.path(), dest)?;
         }
@@ -98,7 +101,7 @@ fn copy_tree(from: &Path, to: &Path, engine: bool) -> Result<()> {
 fn checked(root: &Path, base: &Project) -> Result<Project> {
     ensure!(
         plain(root)?.is_dir() && plain(&root.join("Cargo.toml"))?.is_file(),
-        "无效的项目副本"
+        "无效的 Agent 工作区"
     );
     let project = Project::load(root, Some(base.toolchain))?;
     ensure!(
@@ -107,13 +110,11 @@ fn checked(root: &Path, base: &Project) -> Result<Project> {
                 .targets
                 .iter()
                 .all(|t| t.path.is_relative() && t.package_dir.starts_with(&project.root)),
-        "副本包含其他工作区的目标"
+        "Agent 工作区包含其他工作区的目标"
     );
     Ok(project)
 }
 
-// The nested engine is deliberately outside the game's history. Only copy its
-// source tree, with the same link and cache checks as a plain workspace copy.
 fn copy_private_engine(root: &Path, stage: &Path) -> Result<()> {
     let parent = root.join(".bevy-harness");
     if !parent.try_exists()? {
@@ -126,12 +127,12 @@ fn copy_private_engine(root: &Path, stage: &Path) -> Result<()> {
         let dest = stage.join(PROJECT_ENGINE);
         fs::create_dir(stage.join(".bevy-harness"))?;
         fs::create_dir(&dest)?;
-        copy_tree(&engine, &dest, true)?;
+        copy_engine_sources(&engine, &dest)?;
     }
     Ok(())
 }
 
-fn check_lore_store(root: &Path) -> Result<()> {
+pub(crate) fn check_lore_store(root: &Path) -> Result<()> {
     let dir = root.join(".lore");
     let path = dir.join("config.toml");
     ensure!(
@@ -149,43 +150,76 @@ fn check_lore_store(root: &Path) -> Result<()> {
             && shared.is_some_and(|s| s.get("use_shared_store").and_then(toml::Value::as_bool)
                 == Some(true)
                 && !s.contains_key("shared_store_path")),
-        "独立副本仅支持 Lore 本机默认共享存储，其他仓库请用 Lore 管理实例"
+        "工作区仅支持 Lore 本机默认共享存储，其他仓库请用 Lore 管理实例"
     );
     Ok(())
 }
 
-fn create_lore_copy(
-    base: &Project,
-    info: &CopyInfo,
-    stage: &Path,
-    selected: Option<&str>,
-) -> Result<()> {
-    check_lore_store(&base.root)?;
-    let source = lore::status(&base.root)?;
-    ensure!(source.available, "请先安装 Lore CLI，再创建独立副本");
+fn starting_point(root: &Path, selected: Option<&str>) -> Result<WorkspaceBase> {
+    ensure!(
+        lore::available(),
+        "请先在工作台根目录运行 npm run lore:install 安装 Lore CLI"
+    );
+    ensure!(
+        root.join(".lore").try_exists()?,
+        "请先在「版本」页为主项目启用本机 Lore 并创建检查点"
+    );
+    check_lore_store(root)?;
+    let source = if selected.is_some() {
+        lore::status(root)?
+    } else {
+        lore::scan(root, true)?
+    };
+    ensure!(
+        source.available && source.enabled,
+        "主项目的 Lore 仓库不可用"
+    );
     if let Some(reason) = source.blocked {
         anyhow::bail!("{reason}");
     }
     let revision = match selected {
         Some(id) => {
-            &source
+            source
                 .history
-                .iter()
+                .into_iter()
                 .find(|row| row.revision == id)
                 .context("检查点不在此分支的近期历史中，请刷新版本页")?
                 .revision
         }
         None => {
             ensure!(
-                source.changes.is_empty() && !source.revision.trim_matches('0').is_empty(),
-                "请先为主项目的改动创建 Lore 检查点，再创建独立副本"
+                !source.revision.trim_matches('0').is_empty(),
+                "主项目尚无检查点。请先在「版本」页保存首个 Lore 检查点。"
             );
-            &source.revision
+            ensure!(
+                source.changes.is_empty(),
+                "主项目有 {} 项未保存的变更。请先在「版本」页创建检查点，或从历史检查点恢复到新工作区。",
+                source.changes.len()
+            );
+            source.revision
         }
     };
-    let parent = stage.parent().context("副本需要有父目录")?;
+    Ok(WorkspaceBase {
+        repository: source.repository,
+        branch: source.branch,
+        revision,
+    })
+}
+
+pub fn workspace_base(base: &Project) -> Result<WorkspaceBase> {
+    starting_point(&base.root, None)
+}
+
+fn create_lore_instance(
+    base: &Project,
+    info: &CopyInfo,
+    stage: &Path,
+    source: &WorkspaceBase,
+) -> Result<()> {
+    let revision = source.revision.as_str();
+    let parent = stage.parent().context("工作区需要有父目录")?;
     let from = stage.to_str().context("无效的临时目录")?;
-    let to = info.root.to_str().context("无效的副本路径")?;
+    let to = info.root.to_str().context("无效的工作区路径")?;
     // 'instance clone' includes untracked credentials, build output and engine
     // metadata. A new instance in the same offline store can instead materialize
     // exactly the files at the selected checkpoint.
@@ -237,11 +271,11 @@ fn create_lore_copy(
         let copy = lore::status(stage)?;
         ensure!(
             copy.repository == source.repository
-                && copy.revision == *revision
+                && copy.revision == revision
                 && copy.branch == branch,
             "Lore 实例与目标分支或检查点不匹配"
         );
-        ensure!(!info.root.try_exists()?, "副本目录已被占用");
+        ensure!(!info.root.try_exists()?, "工作区目录已被占用");
         // Lore must update the registry as it moves the instance. On Windows
         // this command must run outside the directory it is moving.
         lore::run(
@@ -266,36 +300,42 @@ fn create_lore_copy(
 }
 
 pub fn create(base: &Project, key: &str) -> Result<CopyInfo> {
-    create_copy(base, key, None)
+    create_workspace(base, key, None, None)
+}
+
+pub fn create_at(base: &Project, key: &str, expected: &WorkspaceBase) -> Result<CopyInfo> {
+    create_workspace(base, key, None, Some(expected))
 }
 
 /// Restore a selected checkpoint to a fresh sibling. Never check out over local edits.
 pub fn from_checkpoint(base: &Project, key: &str, revision: &str) -> Result<CopyInfo> {
-    create_copy(base, key, Some(revision))
+    create_workspace(base, key, Some(revision), None)
 }
 
-fn create_copy(base: &Project, key: &str, revision: Option<&str>) -> Result<CopyInfo> {
+fn create_workspace(
+    base: &Project,
+    key: &str,
+    revision: Option<&str>,
+    expected: Option<&WorkspaceBase>,
+) -> Result<CopyInfo> {
     let info = destination(&base.root, key)?;
     let _lease = edit_lease(&base.root)?;
     let registry = archive(&base.root)?.join("copies");
-    fs::create_dir_all(&registry)?;
     let record = registry.join(key);
     ensure!(
-        !info.root.try_exists()? && !record.try_exists()?,
-        "此副本名称已被占用"
+        !info.root.try_exists()? && !info.root.is_symlink() && !record.try_exists()?,
+        "此工作区名称已被占用"
     );
+    let source = starting_point(&base.root, revision)?;
+    ensure!(
+        expected.is_none_or(|seen| *seen == source),
+        "主项目的 Lore 仓库、分支或检查点已变化，请重新检查后再创建"
+    );
+    fs::create_dir_all(&registry)?;
     let stage = tempfile::Builder::new()
-        .prefix(".harness-copy-")
+        .prefix(".harness-workspace-")
         .tempdir_in(base.root.parent().unwrap())?;
-    let marker = base.root.join(".lore");
-    if revision.is_some() || marker.try_exists()? || marker.is_symlink() {
-        create_lore_copy(base, &info, stage.path(), revision)?;
-    } else {
-        copy_tree(&base.root, stage.path(), false)?;
-        checked(stage.path(), base)?;
-        ensure!(!info.root.try_exists()?, "副本目录已被占用");
-        fs::rename(stage.path(), &info.root)?;
-    }
+    create_lore_instance(base, &info, stage.path(), &source)?;
     // Never clean up a published copy. It may already contain work by the user.
     let copy = checked(&info.root, base)?;
     fs::write(record, b"1")?;
@@ -307,7 +347,7 @@ pub fn resolve(base: &Project, key: &str) -> Result<CopyInfo> {
     let info = destination(&base.root, key)?;
     ensure!(
         archive(&base.root)?.join("copies").join(key).is_file() && plain(&info.root)?.is_dir(),
-        "项目副本不可用"
+        "Agent 工作区不可用"
     );
     Ok(info)
 }
@@ -332,6 +372,37 @@ pub fn list(base: &Project) -> Result<Vec<CopyInfo>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn registered_legacy_workspace_remains_accessible_without_lore() -> Result<()> {
+        let parent = tempfile::tempdir()?;
+        let root = parent.path().join("game");
+        let sibling = root.with_file_name("game-agent-legacy");
+        for dir in [&root, &sibling] {
+            fs::create_dir_all(dir.join("src"))?;
+            fs::write(
+                dir.join("Cargo.toml"),
+                "[package]\nname='game'\nversion='0.1.0'\n[workspace]\n",
+            )?;
+            fs::write(dir.join("src/main.rs"), "fn main() {}")?;
+        }
+        let base = Project::load(&root, None)?;
+        assert!(open(&base, "legacy").is_err());
+        let registry = archive(&base.root)?.join("copies");
+        fs::create_dir_all(&registry)?;
+        fs::write(registry.join("legacy"), b"1")?;
+        let source = sibling.join("src/main.rs");
+        fs::write(&source, "fn main() { /* local edits */ }")?;
+        assert_eq!(list(&base)?.len(), 1);
+        assert_eq!(
+            open(&base, "legacy")?.root.canonicalize()?,
+            sibling.canonicalize()?
+        );
+        assert!(create(&base, "legacy").is_err());
+        assert!(!sibling.join(".lore").exists());
+        assert!(fs::read_to_string(source)?.contains("local edits"));
+        Ok(())
+    }
 
     #[test]
     fn only_default_local_shared_stores_can_create_agent_instances() -> Result<()> {
@@ -377,9 +448,25 @@ mod tests {
         let source = root.join("src/main.rs");
         fs::write(&source, "fn main() {}")?;
         let base = Project::load(&root, None)?;
-        let initial = lore::initialize_game(&root)?;
+        let empty = lore::init(&root)?;
+        assert!(
+            workspace_base(&base)
+                .unwrap_err()
+                .to_string()
+                .contains("尚无检查点")
+        );
+        let files = empty
+            .changes
+            .iter()
+            .map(|c| c.path.clone())
+            .collect::<Vec<_>>();
+        let initial = lore::commit(&root, &empty.revision, &files, "初始版本")?;
+        let preview = workspace_base(&base)?;
+        assert_eq!(preview.branch, initial.branch);
+        assert_eq!(preview.revision, initial.revision);
         fs::write(&source, "fn main() { /* work in progress */ }")?;
         assert!(create(&base, "player").is_err());
+        assert!(create_at(&base, "player", &preview).is_err());
         assert!(!root.with_file_name("demo-agent-player").exists());
         assert!(fs::read_to_string(&source)?.contains("in progress"));
         fs::write(&source, "fn main() {}")?;
@@ -387,7 +474,7 @@ mod tests {
             fs::create_dir(root.join(name))?;
             fs::write(root.join(name).join("skip"), "")?;
         }
-        let copy = create(&base, "player")?;
+        let copy = create_at(&base, "player", &preview)?;
         let state = lore::status(&copy.root)?;
         assert_eq!(initial.repository, state.repository);
         assert_eq!(initial.revision, state.revision);
@@ -412,6 +499,11 @@ mod tests {
         assert_eq!(fs::read_to_string(&source)?, "fn main() {}");
         fs::write(&source, "fn main() { /* next */ }")?;
         let next = lore::commit(&root, &main.revision, &["src/main.rs".into()], "主项目更新")?;
+        let error = create_at(&base, "stale", &preview)
+            .err()
+            .context("接受了过期的工作区起点")?;
+        assert!(error.to_string().contains("已变化"));
+        assert!(!root.with_file_name("demo-agent-stale").exists());
         fs::write(&source, "fn main() { /* pending */ }")?;
         assert!(from_checkpoint(&base, "unknown", &changed.revision).is_err());
         let restored = from_checkpoint(&base, "older", &initial.revision)?;

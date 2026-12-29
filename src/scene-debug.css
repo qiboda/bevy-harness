@@ -1,0 +1,131 @@
+.sceneTools {
+  border-left: 1px solid var(--edge);
+  padding-left: 12px;
+  gap: 6px;
+}
+.sceneTools .secondary,
+.pickBar .secondary {
+  height: 32px;
+  padding: 0 10px;
+  gap: 6px;
+}
+.sceneTools + .grow ~ select {
+  max-width: min(23vw, 300px);
+}
+.cameraBar,
+.pickBar {
+  min-width: 0;
+  padding: 6px 14px;
+  font-size: 13px;
+  color: var(--sub);
+  background: #192128;
+  border-top: 1px solid var(--edge);
+  min-height: 42px;
+}
+.cameraBar {
+  gap: 5px;
+  border-bottom: 1px solid var(--edge);
+}
+.cameraBar > span:first-child,
+.gameView .cameraBar select {
+  margin-right: 8px;
+  max-width: 17vw;
+  font-size: 13px;
+}
+.gameView .cameraBar select {
+  padding: 4px 8px;
+  height: 31px;
+}
+.cameraBar .segment {
+  padding: 2px;
+}
+.cameraBar .segment button {
+  height: 26px;
+  padding: 0 8px;
+}
+.cameraBar small {
+  margin-left: 9px;
+  white-space: nowrap;
+}
+.pickBar > svg {
+  color: var(--mint);
+}
+.pickBar strong {
+  max-width: 26%;
+  font-weight: 600;
+  color: var(--text);
+}
+.pickBar code,
+.cameraBar code {
+  font-size: 12px;
+  color: var(--muted);
+}
+.liveScene {
+  container-type: size;
+  grid-template-columns: minmax(0, 1fr);
+}
+.viewportImage {
+  position: relative;
+  overflow: hidden;
+  outline: none;
+}
+.viewportImage.picking,
+.viewportImage.moving {
+  cursor: crosshair;
+  touch-action: none;
+}
+.viewportImage.moving {
+  cursor: grab;
+}
+.viewportImage.moving:active {
+  cursor: grabbing;
+}
+.viewportImage img,
+.hitBounds,
+.hitPoint {
+  pointer-events: none;
+}
+.hitBounds,
+.hitPoint {
+  position: absolute;
+}
+.hitBounds {
+  min-width: 2px;
+  min-height: 2px;
+  border: 2px solid var(--mint);
+  box-shadow:
+    0 0 0 1px #0a212bcc,
+    inset 0 0 0 1px #0a212bcc;
+  background: #71e7b814;
+}
+.hitPoint {
+  width: 22px;
+  height: 22px;
+  color: white;
+  filter: drop-shadow(0 0 2px black);
+  transform: translate(-50%, -50%);
+}
+@media (max-width: 1080px) {
+  .sceneTools {
+    padding-left: 7px;
+  }
+  .sceneTools .secondary {
+    padding: 0 7px;
+  }
+  .pickBar {
+    gap: 6px;
+  }
+  .gameView .heading select {
+    max-width: 22vw;
+  }
+}
+@media (max-height: 720px) {
+  .page.gameView {
+    gap: 9px;
+    padding: 12px 16px;
+  }
+  .gameView .frameBar {
+    padding-block: 6px;
+    min-height: 36px;
+  }
+}

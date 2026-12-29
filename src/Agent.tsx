@@ -315,7 +315,7 @@ export function Agent({
   useEffect(() => {
     if (!incoming || !visible || !sessionsReady || loading || reading) return
     try {
-      const next = appendQuotes(attachments, incoming.quotes)
+      const next = appendQuotes(attachments, incoming.quotes, chatgpt || model === 'deepseek-flash')
       setDraft((prev) => ({ ...prev, attachments: next }))
       fail('')
     } catch (e) {
@@ -323,7 +323,7 @@ export function Agent({
     }
     incoming.consumed()
     box.current?.focus()
-  }, [incoming, visible, sessionsReady, loading, reading, attachments])
+  }, [incoming, visible, sessionsReady, loading, reading, attachments, model])
   useEffect(() => {
     if (!inSidebar || !sessionsReady || loading) return
     if (reference) {

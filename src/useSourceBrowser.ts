@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import type { CodeApi } from './CodeView'
 import type { SourceQuote } from './attachments'
 import type { Target } from './types'
@@ -18,16 +18,19 @@ export function useSourceBrowser(
   // A fresh Cargo scan also replaces the target object. Do not show a path from a previous workspace.
   if (state.target !== target) setState({ target, history: sourceHistory(entry), macros: false })
   const { history } = state
-  const navigate = (destination: Location | 'back' | 'forward') => {
-    const cursor = api.current?.position()
-    const next = visit(history, destination, cursor)
-    if (next !== history) setState({ ...state, history: next })
-    else if (typeof destination !== 'string') {
-      // Re-selecting this file also brings a preview hidden by the console back into view.
-      setState({ ...state, history: { ...history, current: { path: destination.path, ...cursor } } })
-      api.current?.focus()
-    }
-  }
+  const navigate = useCallback(
+    (destination: Location | 'back' | 'forward') => {
+      const cursor = api.current?.position()
+      const next = visit(history, destination, cursor)
+      if (next !== history) setState({ ...state, history: next })
+      else if (typeof destination !== 'string') {
+        // Re-selecting this file also brings a preview hidden by the console back into view.
+        setState({ ...state, history: { ...history, current: { path: destination.path, ...cursor } } })
+        api.current?.focus()
+      }
+    },
+    [state, history],
+  )
   return {
     entry,
     api,

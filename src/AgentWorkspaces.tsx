@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect } from 'react'
-import { Code2, FolderOpen, Plus, Layers3, History } from 'lucide-react'
+import { Code2, FolderOpen, Plus, Layers3, History, GitBranch, RefreshCw } from 'lucide-react'
 import { Agent, type AgentProps } from './Agent'
 import {
   invoke,
@@ -8,6 +8,7 @@ import {
   type Summary,
   type Report,
   type Picture,
+  type WorkspaceBase,
   states,
   modes,
 } from './types'
@@ -17,9 +18,9 @@ type CopyInfo = { key: string; root: string }
 type Activity = { lane: string; id: string; target: string }
 type Workspace = { p: Project; target: string }
 
-type Props = AgentProps & { onMainIdle: () => void }
+type Props = AgentProps & { onMainIdle: () => void; openVersions: () => void }
 
-export function AgentWorkspaces({ sidebar, incoming, onMainIdle, ...props }: Props) {
+export function AgentWorkspaces({ sidebar, incoming, onMainIdle, openVersions, ...props }: Props) {
   const { p, visible, onBusy } = props
   const [copies, list] = useState<CopyInfo[]>([])
   const [loaded, keep] = useState<Record<string, Workspace>>({})
@@ -29,7 +30,6 @@ export function AgentWorkspaces({ sidebar, incoming, onMainIdle, ...props }: Pro
   }, [incoming])
   const [modal, create] = useState(false)
   const [results, showResults] = useState(false)
-  const [name, rename] = useState('')
   const [waiting, wait] = useState(false)
   const [error, fail] = useState('')
   const [running, setRunning] = useState<string[]>([])
@@ -39,7 +39,7 @@ export function AgentWorkspaces({ sidebar, incoming, onMainIdle, ...props }: Pro
   const mainActive = active('')
   const wasActive = useRef(false)
   useEffect(() => {
-    // A copy can still be running when the main workspace finishes writing.
+    // Other workspaces can still be running when the main workspace finishes writing.
     if (wasActive.current && !mainActive) onMainIdle()
     wasActive.current = mainActive
   }, [mainActive, onMainIdle])
@@ -79,21 +79,21 @@ export function AgentWorkspaces({ sidebar, incoming, onMainIdle, ...props }: Pro
       ignore = true
     }
   }, [p.root, visible])
-  const load = async (key: string, make = false) => {
-    const project = await invoke<Project>('agent_project', { key, create: make })
+  const load = async (key: string, base?: WorkspaceBase) => {
+    const project = await invoke<Project>('agent_project', { root: p.root, key, create: base ?? null })
     keep((prev) => ({ ...prev, [key]: { p: project, target: prev[key]?.target ?? props.target.key } }))
-    if (make) list((prev) => [...prev, { key, root: project.root }])
+    if (base) list((prev) => [...prev, { key, root: project.root }])
   }
-  const open = async (key: string, make = false) => {
+  const open = async (key: string, base?: WorkspaceBase) => {
     if (waiting) return
     fail('')
-    if (!make && (!key || Object.hasOwn(loaded, key))) {
+    if (!base && (!key || Object.hasOwn(loaded, key))) {
       show(key)
       return
     }
     wait(true)
     try {
-      await load(key, make)
+      await load(key, base)
       show(key)
       create(false)
     } catch (e) {
@@ -139,14 +139,13 @@ export function AgentWorkspaces({ sidebar, incoming, onMainIdle, ...props }: Pro
           className="secondary"
           onClick={() => {
             fail('')
-            rename('')
             create(true)
           }}
           disabled={waiting || active('')}
-          title="复制主项目，独立编辑和测试"
+          title="从主项目的 Lore 检查点创建独立分支，供 Agent 并行编辑和测试"
         >
           <Plus />
-          独立副本
+          新建 Lore 工作区
         </button>
         {lane && (
           <button className="secondary" onClick={() => showResults(true)}>
@@ -159,7 +158,7 @@ export function AgentWorkspaces({ sidebar, incoming, onMainIdle, ...props }: Pro
           <Busy />
         ) : (
           <small className="ellipsis" title={lane?.p.root ?? p.root}>
-            {lane ? '独立源码 · 独立构建' : '主项目'}
+            {lane ? lane.p.branch || '独立工作区' : '主项目'}
             {running.length > 0 ? ' · ' + running.length + ' 个 Agent 工作中' : ''}
           </small>
         )}
@@ -212,49 +211,143 @@ export function AgentWorkspaces({ sidebar, incoming, onMainIdle, ...props }: Pro
       ))}
       {results && lane && <CopyHistory key={current} lane={current} close={() => showResults(false)} />}
       {modal && (
-        <Modal title="创建独立开发副本" locked={waiting} close={() => create(false)}>
-          <form
-            className="baselineForm"
-            onSubmit={(e) => {
-              e.preventDefault()
-              open(name, true)
-            }}
-          >
-            <p>
-              副本保存在同级新目录。启用 Lore 后，从主项目已提交的检查点创建独立分支，请先保存变更。
-              其他项目沿用当前磁盘文件。每个副本保留独立的对话、构建目录和游戏实例。
-            </p>
+        <NewWorkspace
+          root={p.root}
+          waiting={waiting}
+          error={error}
+          clearError={() => fail('')}
+          close={() => {
+            create(false)
+            fail('')
+          }}
+          versions={() => {
+            create(false)
+            fail('')
+            openVersions()
+          }}
+          submit={open}
+        />
+      )}
+    </div>
+  )
+}
+
+function NewWorkspace({
+  root,
+  waiting,
+  error,
+  clearError,
+  close,
+  versions,
+  submit,
+}: {
+  root: string
+  waiting: boolean
+  error: string
+  clearError: () => void
+  close: () => void
+  versions: () => void
+  submit: (name: string, base: WorkspaceBase) => void
+}) {
+  const [name, rename] = useState('')
+  const [base, setBase] = useState<WorkspaceBase>()
+  const [reason, block] = useState('')
+  const [reload, refresh] = useState(0)
+  useEffect(() => {
+    let ignore = false
+    invoke<WorkspaceBase>('agent_workspace_base', { root })
+      .then((point) => {
+        if (!ignore) setBase(point)
+      })
+      .catch((e) => {
+        if (!ignore) block(String(e))
+      })
+    return () => {
+      ignore = true
+    }
+  }, [root, reload])
+  return (
+    <Modal title="新建 Lore 工作区" locked={waiting} close={close}>
+      <form
+        className="baselineForm"
+        onSubmit={(e) => {
+          e.preventDefault()
+          if (base && name && !waiting) submit(name, base)
+        }}
+      >
+        <p>从主项目的检查点创建独立分支。多个 Agent 可并行修改和运行游戏，改动不会自动合入主项目。</p>
+        {base ? (
+          <>
+            <div className="row workspaceBase" title={base.branch + ' · ' + base.revision}>
+              <GitBranch className="accent" />
+              <code className="ellipsis grow">{base.branch}</code>
+              <code>{base.revision.slice(0, 10)}</code>
+            </div>
             <label>
-              副本名称
+              工作区名称
               <input
                 autoFocus
                 placeholder="如 combat"
                 value={name}
+                disabled={waiting}
                 onChange={(e) => rename(e.target.value.toLowerCase())}
                 required
                 maxLength={36}
                 pattern={'[a-z0-9_\\-]+'}
+                title="使用小写字母、数字、连字符或下划线"
               />
             </label>
             <code>
-              {p.root}-agent-{name || '…'}
+              {root}-agent-{name || '…'}
             </code>
-            <small>
-              不复制 Git
-              历史、凭据目录和构建缓存。磁盘中保留每个副本，修改不会自动合并。首次编译可能需要较长时间。
-            </small>
-            {error && (
-              <span role="alert" className="red">
-                {error}
-              </span>
-            )}
-            <button className="primary" disabled={waiting || !name}>
-              {waiting ? <Busy /> : <Plus />}创建并打开
-            </button>
-          </form>
-        </Modal>
-      )}
-    </div>
+            <small>工作区保存在同级新目录，有独立的对话、构建目录和运行记录。</small>
+          </>
+        ) : (
+          !reason && (
+            <span className="row" role="status">
+              <Busy /> 正在检查主项目的 Lore 版本…
+            </span>
+          )
+        )}
+        {(reason || error) && (
+          <>
+            <span role="alert" className="warn">
+              {reason || error}
+            </span>
+            <div className="row workspaceActions">
+              <button
+                type="button"
+                className="secondary"
+                disabled={waiting}
+                onClick={() => {
+                  clearError()
+                  block('')
+                  setBase(undefined)
+                  refresh((i) => i + 1)
+                }}
+              >
+                <RefreshCw />
+                重新检查
+              </button>
+              <button
+                type="button"
+                className={base ? 'secondary' : 'primary'}
+                disabled={waiting}
+                onClick={versions}
+              >
+                <GitBranch />
+                前往版本
+              </button>
+            </div>
+          </>
+        )}
+        {base && (
+          <button className="primary" disabled={waiting || !name}>
+            {waiting ? <Busy /> : <Plus />}创建并打开
+          </button>
+        )}
+      </form>
+    </Modal>
   )
 }
 
@@ -313,10 +406,10 @@ function CopyHistory({ lane, close }: { lane: string; close: () => void }) {
           </div>
         )}
         {!rows && !error && <Busy />}
-        {rows?.length === 0 && <p>此副本还没有已完成的运行记录。</p>}
+        {rows?.length === 0 && <p>此工作区还没有已完成的运行记录。</p>}
         {item && (
           <>
-            <select aria-label="副本运行记录" value={item.id} onChange={(e) => choose(e.target.value)}>
+            <select aria-label="工作区运行记录" value={item.id} onChange={(e) => choose(e.target.value)}>
               {rows?.map((s) => (
                 <option key={s.id} value={s.id}>
                   {new Date(s.started).toLocaleString('zh-CN', { hour12: false })} · {s.spec.target} ·{' '}

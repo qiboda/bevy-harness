@@ -1,0 +1,130 @@
+.mergeEndpoints {
+  flex: none;
+  padding: 11px 16px;
+  gap: 18px;
+  color: var(--sub);
+  white-space: nowrap;
+}
+.mergeEndpoints .row {
+  gap: 8px;
+}
+.mergeEndpoints .row > :not(.ellipsis) {
+  flex: none;
+}
+.mergeEndpoints > small {
+  border-left: 1px solid var(--edge);
+  padding-left: 16px;
+}
+.mergeEndpoints > svg {
+  color: var(--muted);
+}
+.loreGrid.mergeGrid {
+  grid-template-rows: minmax(0, 1fr);
+}
+.mergeGrid .toolbar label {
+  gap: 6px;
+  color: var(--sub);
+  font-size: 12px;
+  cursor: pointer;
+}
+.mergeFile {
+  width: 100%;
+  padding: 9px 14px;
+  border-radius: 0;
+  gap: 9px;
+  text-align: left;
+  font: 13px/1.5 var(--mono);
+}
+.mergeFile small {
+  flex: none;
+  font-family: 'Segoe UI', 'Microsoft YaHei UI', sans-serif;
+}
+.mergeFile:hover {
+  background: var(--soft);
+}
+.mergeFile[aria-pressed='true'] {
+  background: #71e7b811;
+  box-shadow: inset 3px 0 var(--mint);
+}
+.mergeGrid .loreDiff {
+  outline-offset: -2px;
+}
+.mergeGrid .loreDiff .marker {
+  color: var(--muted);
+  background: #272d36;
+}
+.mergeGrid .loreDiff .marker[data-label]::before {
+  content: attr(data-label);
+  color: var(--text);
+  margin-right: 12px;
+}
+.mergeGrid .loreDiff .mine {
+  background: #699ee21a;
+  color: #a6cbff;
+}
+.mergeGrid .loreDiff .base {
+  background: #f3c2740c;
+  color: #e6be82;
+}
+.mergeGrid .loreDiff .theirs {
+  background: #48d6961a;
+  color: #9cecc7;
+}
+.mergeDecision {
+  flex: none;
+  padding: 10px 14px;
+  border-top: 1px solid var(--edge);
+}
+.mergeDecision small {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.mergeDecision button {
+  height: 32px;
+  padding: 0 12px;
+  font-size: 13px;
+}
+.mergeActions {
+  flex: none;
+}
+.mergeActions small {
+  display: flex;
+  gap: 12px;
+  font-size: 13px;
+}
+.mergeConfirm {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 14px;
+}
+.mergeConfirm p {
+  margin: 0;
+}
+.mergeConfirm .scroll {
+  max-height: 25vh;
+  padding: 4px 12px;
+  border: 1px solid var(--edge);
+  border-radius: 7px;
+  background: var(--rail);
+}
+.mergeConfirm .scroll .row {
+  padding: 5px 0;
+}
+.mergeConfirm .scroll .row + .row {
+  border-top: 1px solid var(--edge);
+}
+@media (max-width: 1050px), (max-height: 720px) {
+  .mergeEndpoints {
+    padding: 8px 12px;
+    gap: 10px;
+  }
+  .mergeDecision {
+    padding: 8px 10px;
+    gap: 6px;
+  }
+  .mergeDecision button {
+    padding: 0 9px;
+  }
+}

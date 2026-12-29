@@ -16,7 +16,7 @@ const threadId = 'isolated-thread'
 const target = 'probe/bin/probe'
 const computer = process.argv.includes('--computer')
 const art = computer || process.argv.includes('--art')
-const args = ['--mcp', '--project', project]
+const args = ['--mcp', '--project', project, '--atom-root', join(temp, 'private-atom-root')]
 const input = { exe, project, home, target, prompt: '创建测试示例，整理游戏总览和核心玩法文档。' }
 async function run(sessionId, isolated = true, signedIn = true) {
   const edit = !sessionId
@@ -25,6 +25,7 @@ async function run(sessionId, isolated = true, signedIn = true) {
     notify: () => {},
     close: () => {},
     async request(method, params) {
+      assert.doesNotMatch(JSON.stringify(params), /private-atom-root|--atom-root/)
       if (method === 'initialize') return {}
       if (method === 'account/read') return { account: signedIn ? { type: 'chatgpt' } : null }
       if (method === 'thread/start') {
@@ -43,6 +44,8 @@ async function run(sessionId, isolated = true, signedIn = true) {
         assert.equal(names.includes('bevy_blender'), edit && art)
         assert.equal(names.includes('bevy_computer'), edit && computer)
         assert.ok(names.includes('bevy_scene'))
+        assert.ok(names.includes('bevy_atom'))
+        assert.ok(params.baseInstructions.includes('bevy_atom'))
         assert.ok(params.baseInstructions.includes('bevy_scene'))
         assert.ok(params.baseInstructions.includes('Scene control is disabled'))
         const brp = params.dynamicTools.find((t) => t.name === 'bevy_brp')
@@ -86,6 +89,11 @@ async function run(sessionId, isolated = true, signedIn = true) {
         return data
       }
       await assert.rejects(call('shell'))
+      const preview = await call('bevy_atom', { target, plugin: 'terrain' })
+      assert.deepEqual(Object.keys(preview.plugins), ['terrain'])
+      assert.ok(!('source' in preview.plugins.terrain))
+      assert.doesNotMatch(JSON.stringify(preview), /private-atom-root/)
+      await assert.rejects(call('bevy_atom', { target, install: true }))
       if (edit && art) {
         const result = await call('bevy_blender', {
           name: 'token',

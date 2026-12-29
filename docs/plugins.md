@@ -4,18 +4,21 @@
 
 用一份 JSON 清单就能在工作台中添加面板和运行预设，无需重新编译。JSON 清单没有写入项目或执行代码的权限。内置的 ATOM 面板还提供单独确认的游戏接入操作。
 
-## ATOM 技能与数据表
+## ATOM 游戏插件
 
-在 **运行台** 选择要查看的包或游戏，进入 **插件**，分别启用 **ATOM 技能**、**ATOM 数据表**。两者都可以独立使用。启用、刷新和停用面板均保留项目原样。
+在 **运行台** 选择目标，进入 **插件**，按需启用以下内置面板。启用、刷新和停用面板均保留项目原样。只有在对应面板点击 **确认接入** 才会写入游戏。
 
-| 面板 | 可查看的内容 |
-| --- | --- |
-| ATOM 技能 | `assets/` 下的 `.ability` 和 `.buff` 可在节点图与文本之间切换。`ability_catalog.json` 版本 1 可查看节点、执行出口、参数、槽和组件类型路径 |
-| ATOM 数据表 | `assets/datatables/` 及子目录中的 JSON、RON、TOML 文件。支持行对象数组和包含 `rows` 数组的对象。可以按字段筛选、分页和查看原文 |
+| 面板 | 可以查看什么 | 接入游戏后 |
+| --- | --- | --- |
+| ATOM 数据表（`data`） | `assets/datatables/` 及子目录中的 JSON、RON、TOML 表格。支持行对象数组和包含 `rows` 数组的对象，可按字段筛选、分页和查看原文 | 单独引入 `atom_data` 和派生宏，提供表注册和索引 |
+| ATOM 技能（`ability`） | `assets/` 下的 `.ability`、`.buff` 脚本和版本 1 的 `ability_catalog.json`。词表包含节点、执行出口、参数、槽和组件类型路径 | 引入 `atom_ability` 和脉冲示例，自动补齐 `data` 依赖 |
+| ATOM 体素地形（`terrain`） | 地形库和当前工作区内可运行的示例目标 | 独立引入 `atom_terrain` 和内嵌的 WGSL 着色器。原版 3D 模板自动注册地形并配置相机，原版 2D 模板不支持 |
 
-面板同时列出当前包和工作区根目录中的资产，按完整路径区分同名文件。文件须为 UTF-8，最大 1 MiB。超过 128 个字段的表格可切换到原文查看。表格只展示字段值，行类型、索引和跨表引用由游戏验证。脚本节点的执行语义也由游戏注册。修改文件后点击 **刷新资产**。
+### ATOM 技能与数据表
 
-打开 ATOM 源码工作区时，选择 `atom_game_dimwatch` 的主程序可以查看游戏技能与表格。点击面板下方的库或示例目标可切换到对应的运行台。查看资产无需启动游戏或另行复制 crate。
+技能和数据表面板同时列出当前包和工作区根目录中的资产，按完整路径区分同名文件。文件须为 UTF-8，最大 1 MiB。超过 128 个字段的表格可切换到原文查看。表格只展示字段值，行类型、索引和跨表引用由游戏验证。脚本节点的执行语义也由游戏注册。修改文件后点击 **刷新资产**。
+
+打开 ATOM 源码工作区时，选择测试项目 `atom_game_dimwatch` 的主程序可以查看技能与表格。要体验地形编辑，可切换到 [`atom_terrain` 的 `resident` 示例](#atom-体素地形)。查看资产无需启动游戏或复制 crate。
 
 ### 在节点图和文本之间切换
 
@@ -29,15 +32,38 @@
 
 ### 接入游戏
 
-1. 准备可信的 ATOM 源码。调试构建默认查找工作台同级的 `../atom`。其他位置或常规构建可在启动工作台前把环境变量 `BEVY_HARNESS_ATOM_ROOT` 设置为 ATOM 根目录的绝对路径。工作台不会下载 ATOM。
-2. 选择游戏工作区根包的 `src/main.rs` 程序目标。游戏需要在 `[dependencies]` 中用 `bevy.path` 指向带 `bevy_harness` 的本地引擎。停止运行和 Agent 任务，进入任一已启用的 ATOM 面板，点 **接入游戏**，核对两个目录和文件列表后点 **确认接入**。
-3. 原版 2D 和 3D 模板会自动注册插件。回到游戏主程序，按 **F5**，等待脚本就绪后按 **Q**。角色会放大 0.8 秒再恢复。也可选 **测试** 模式运行无窗口施法测试。
+1. 准备含 `plugins/catalog.toml` 的可信 ATOM 源码。调试构建默认查找工作台同级的 `../atom`。其他位置或常规构建请在启动工作台前把 `BEVY_HARNESS_ATOM_ROOT` 设为 ATOM 根目录的绝对路径。工作台不会下载 ATOM。
+2. 在运行台选择游戏工作区根包的 `src/main.rs` 程序目标。游戏应使用带 `bevy_harness` 特性的本地 Bevy。可先让 [Agent 预览接入计划](agent.md#预览-atom-插件接入)，查看哪些依赖已就绪、哪些文件会变化。
+3. 停止运行任务并等 Agent 结束。打开要接入的插件面板，点 **接入游戏**，核对目标游戏、本地源码、运行库版本、注册入口、所需插件、本次复制的 crate 和项目文件，确认自动或手动注册方式后点 **确认接入**。
+4. 回到主程序按 **F5**。接入技能的原版 2D 或 3D 模板可在脚本加载后按 **Q**，角色会放大 0.8 秒再恢复。也可以选择 **测试** 模式运行无窗口施法测试。接入地形的原版 3D 模板会从预设相机位置显示地形。
 
-自定义入口保留原文。在 `src/main.rs` 声明 `mod atom_plugin;`，并在 `DefaultPlugins` 后调用 `.add_plugins(atom_plugin::AtomPlugin)`。若要启用 Q 键演示，再加 `.add_plugins(atom_plugin::pulse_demo::<Player>)`，把 `Player` 换成有 `Transform` 的角色标记组件。
+先接数据表再接技能时，工作台会复用已接入的同版本数据表。也可以直接接技能，在同一次确认中补齐数据表。3D 游戏可先装地形再加技能，或先装技能再加地形。遇到依赖版本、路径或同名文件冲突时，工作台会停止并保留已有内容。解决冲突后，点面板上的刷新按钮重新检查。
 
-接入会更新根 `Cargo.toml`，把原 Bevy 路径移到 `[workspace.dependencies]`，供游戏和插件共用。添加 `atom_ability`、`atom_data` 路径依赖和示例所用的 `serde_json`。工作台把这两个库、`atom_ability_core`、`atom_ability_macros`、`atom_data_macros`、`atom_layertag` 的 Rust 源码和库内示例复制到 `plugins/atom/`，使用适配当前引擎的清单。复制后不再依赖原 ATOM 目录，后续源码改动不会自动同步。
+工作台从 ATOM 的 `plugins/catalog.toml` 读取插件依赖、源码和资产范围，再根据各 crate 的 `Cargo.toml` 生成游戏内的运行库清单。库文件放在 `plugins/atom/<crate>/`。游戏根 `Cargo.toml` 用 `[workspace.dependencies]` 让插件和游戏共享同一份 Bevy。完成后可以脱离原 ATOM 目录运行。后续 ATOM 源码改动不会自动同步，停用面板也会保留游戏内的文件。
 
-游戏侧入口是 `src/atom_plugin.rs`。`AtomPlugin` 将编译时嵌入的 `assets/datatables/LayerTagConfig.json` 存入 `DataRegistry`，`AbilitySubsystemPlugin` 从中读取状态标签。技能和 Buff 脚本分别在 `assets/data/ability_graphs/pulse.ability` 和 `assets/data/buffs/pulse.buff`。增加脚本时在插件中登记脚本 ID 和所需的节点。已有同名文件、目录或冲突的依赖时不会覆盖。停用面板会保留游戏中的代码、依赖及资产。
+### 自定义入口的手动注册
+
+如果确认框提示 **保留自定义入口，需手动注册**，工作台会更新依赖并复制需要的文件，保留 `src/main.rs` 原文。按所选插件在 `DefaultPlugins` 后注册。
+
+- **只接数据表** 时调用 `.add_plugins(atom_data::DataRegistryPlugin)`，用 `DataRegistry` 访问表数据。
+- **接技能** 时在入口文件声明 `mod atom_plugin;`，调用 `.add_plugins(atom_plugin::AtomPlugin)`。它会复用先前注册的 `DataRegistryPlugin`，没有时自动注册。要体验 **Q** 键演示，再加 `.add_plugins(atom_plugin::pulse_demo::<Player>)`，把 `Player` 换成拥有 `Transform` 的角色标记组件。
+- **接地形** 时调用 `.add_plugins(atom_terrain::ResidentTerrainPlugin)`，给 3D 相机和需要跟随浮动原点的根实体加 `atom_terrain::TerrainAnchor`。相机移动时，把绝对世界坐标同步到相机锚点和 `atom_terrain::TerrainFocus` 资源。可参考[工作台的地形模板](../crates/harness/templates/game_terrain.rs)。
+
+技能示例的入口是 `src/atom_plugin.rs`。`AtomPlugin` 把编译时嵌入的 `assets/datatables/LayerTagConfig.json` 存入 `DataRegistry`，`AbilitySubsystemPlugin` 从中读取状态标签。脉冲示例使用 `assets/data/ability_graphs/pulse.ability` 和 `assets/data/buffs/pulse.buff`。增加脚本时在插件中登记脚本 ID 和所需的节点。
+
+## ATOM 体素地形
+
+给 3D 游戏添加地形请按[接入游戏](#接入游戏)操作，图形设备需要支持计算着色器和间接绘制。下列飞行、笔刷和材质快捷键属于独立示例。要试用这些操作，在工作台打开 ATOM 根目录，选择 `atom_terrain` 包的 `resident` 示例，按 **F5**。也可以在 ATOM 根目录运行 `cargo run --locked -p atom_terrain --example resident`。
+
+驻留模式由 GPU 调度八级 LOD、生成地形和散布植被。绘制直接读取显存，工作台 ECS 检查器中没有逐块网格和逐棵树的实体。按 F 切换俯瞰和近景，按住右键转向，WASD 飞行，Q 下降，E 上升。左键挖洞，左 Shift + 左键填入方形岩石，左 Ctrl + 左键涂雪，Z 撤销。
+
+驻留示例默认开启多层 PBR。按 **C** 查看草坡和岩壁特写，**P** 切换 PBR，**H** 切换高度混合，**B** 切换材质过渡。游戏可通过 `atom_terrain::TerrainBlend` 的 `width` 调节过渡宽度，默认 1，设为 0 关闭。
+
+`TerrainPbr` 支持 16 个材质槽，每个三角形混合最多 4 层。三平面映射覆盖地面、岩壁和悬挑面。默认 36 米内使用完整贴图，54 米后仅采样颜色和高度，152 米后使用各层均色。用 `near`、`far` 调整分级距离，`height_strength` 调整高度混合。修改这些参数不重建区块。默认主要显存资源约 205 MiB。贴图的通道约定和自定义示例见 ATOM 的 `crates/atom_terrain/README.md`。
+
+按 **R** 切换随机纹理采样，**N** 更换纹理种子，**M** 切换生态材质联动。按住 **1、2、3、4** 中的一个并单击地面，依次可涂草地、裸岩、积雪或草甸。默认启用联动，GPU 按候选点的材质覆盖率散布，涂雪后观察雪面树木和过渡带的变化，按 **Z** 撤销。通过 `TerrainPbr.stochastic` 调整随机偏移幅度，`MaterialEcology.min_coverage` 设置生长所需的最低覆盖率。生态和绘制共享贴图，单独修改这两个参数无需重新提取地形。
+
+默认编辑仅在本次运行中保留。如需重启后继续编辑，在启动示例的 PowerShell 中先设置 `$env:ATOM_TERRAIN_WORLD = "$PWD/saved/terrain/alpine"`，再运行上述 Cargo 命令。示例在该目录下的 `atom-terrain/` 中保存笔刷历史。另一个示例 `alpine` 支持 CPU 网格、区块磁盘缓存和 Bevy 自定义材质。
 
 ## 先试一个插件
 

@@ -90,7 +90,7 @@ impl Session {
         if edit && self.edits.is_some() {
             tools.push(super::tool(
                 "bevy_checkpoint",
-                "Only when explicitly requested by the user this turn, create a local checkpoint of listed files originally clean and written only by bevy_edit in this isolated copy. Never push or merge.",
+                "Only when explicitly requested by the user this turn, create a local checkpoint of listed files originally clean and written only by bevy_edit in this isolated workspace. Never push or merge.",
                 json!({"paths":{"type":"array","minItems":1,"maxItems":4096,"uniqueItems":true,"items":{"type":"string"}}}),
                 &["paths"],
             ));
@@ -155,7 +155,7 @@ impl Session {
             .as_str()
             .context("path required")?
             .replace(std::path::MAIN_SEPARATOR, "/");
-        let edits = self.edits.as_ref().context("未启用副本检查点")?;
+        let edits = self.edits.as_ref().context("未启用工作区检查点")?;
         let (result, written) = workspace::edit_tracked(root, args, |before| {
             if let Some(previous) = edits.get(&path) {
                 return previous.as_deref().is_some_and(|s| Some(s) == before);
@@ -184,7 +184,7 @@ impl Session {
         let edits = self
             .edits
             .as_ref()
-            .context("仅可在独立副本的 Agent 分支创建检查点")?;
+            .context("仅可在独立工作区的 Agent 分支创建检查点")?;
         ensure!(
             paths
                 .iter()
@@ -195,7 +195,7 @@ impl Session {
             root,
             &self.revision,
             &paths,
-            "Agent 副本检查点",
+            "Agent 工作区检查点",
             |state| {
                 ensure!(self.same_branch(state), "工作区或分支已变化");
                 for p in &paths {

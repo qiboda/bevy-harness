@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
+  Activity,
   Bot,
   BookOpen,
   Boxes,
@@ -40,6 +41,8 @@ import {
   type Spec,
   type Info,
   type Report,
+  type AssetLocation,
+  type Connection,
   type Summary,
   initial,
   read,
@@ -64,6 +67,7 @@ import { FoamPage } from './FoamPage'
 import type { DocumentPanel } from './foam'
 import { EcsPage } from './EcsPage'
 import { GameView } from './GameView'
+import { PerformancePage } from './PerformancePage'
 import { Tools, Records } from './Tools'
 import { AgentWorkspaces } from './AgentWorkspaces'
 import { TaskCenter } from './TaskCenter'
@@ -84,6 +88,7 @@ const tabs = [
   ['run', '运行台', PanelsTopLeft],
   ['tasks', '任务', Layers3],
   ['view', '画面', MonitorPlay],
+  ['performance', '性能', Activity],
   ['assets', '资产', Images],
   ['foam', '文档', BookOpen],
   ['ecs', 'ECS', Boxes],
@@ -116,6 +121,12 @@ function App() {
   const [stars, setStars] = useState<string[]>([])
   const [page, go] = useState<Page>('run')
   const [ecsView, setEcsView] = useState<EcsView>('entities')
+  const [entityJump, setEntityJump] = useState<{ id: string; connection: Connection }>()
+  const [assetJump, setAssetJump] = useState<AssetLocation>()
+  useEffect(() => {
+    if (page !== 'ecs' || ecsView !== 'entities') setEntityJump(undefined)
+    if (page !== 'assets') setAssetJump(undefined)
+  }, [page, ecsView])
   const [archiveId, showArchive] = useState('')
   const [shortcuts, showShortcuts] = useState(false)
   const [error, fail] = useState('')
@@ -141,6 +152,7 @@ function App() {
   const [settings, show] = useState<'project' | 'api' | 'chatgpt' | null>(null)
   const [temporaryKey, setTemporaryKey] = useState('')
   const [agentBusy, setAgentBusy] = useState(false)
+  const [merging, setMerging] = useState(false)
   const [documentPanel, setDocumentPanel] = useState<DocumentPanel>()
   const [pendingQuotes, setPendingQuotes] = useState<SourceQuote[]>([])
   const [reviewCount, setReviewCount] = useState(0)
@@ -158,11 +170,21 @@ function App() {
   const p = project
   const spec = selection
   const target = p?.targets.find((t) => t.key === spec?.target)
-  const quoteInAgent = (quotes: SourceQuote[]) => {
+  const quoteInAgent = useCallback((quotes: SourceQuote[]) => {
     setPendingQuotes((prev) => [...prev, ...quotes])
     go('agent')
-  }
+  }, [])
   const sourceBrowser = useSourceBrowser(target, quoteInAgent)
+  const { navigate, showFiles } = sourceBrowser
+  const openAssetSource = useCallback(
+    (path: string, line: number) => {
+      navigate({ path, line, column: 1 })
+      showFiles(true)
+      hide(false)
+      go('run')
+    },
+    [navigate, showFiles],
+  )
   useEffect(() => {
     if (!sourceBrowser.macros || !p) return
     const root = p.root
@@ -186,10 +208,19 @@ function App() {
       ? 0
       : manualPort
   const connection = useMemo(() => ({ port, runId }), [port, runId])
+  const inspectEntity = useCallback(
+    (id: string) => {
+      setEntityJump({ id, connection })
+      setEcsView('entities')
+      go('ecs')
+    },
+    [connection],
+  )
   const info = connected?.port === port && connected?.runId === runId ? connected : null
   const server = p?.targets.find((t) => t.key === serverKey)
   const running = busy ? report.summary : null
-  const lock = busy || !!activeCount || !!queue.length || starting || loading
+  const launchLocked = !!queue.length || starting || loading || merging
+  const lock = busy || !!activeCount || launchLocked
   const activeTarget = p?.targets.find((t) => t.key === running?.spec.target)
   const select = (t: Target) => saveSpec(savedSpec(p!.root, t))
   const saveSpec = (s: Spec) => {
@@ -231,6 +262,8 @@ function App() {
     setHistory([])
     setDocumentPanel(undefined)
     setPendingQuotes([])
+    setAssetJump(undefined)
+    setEntityJump(undefined)
     setReviewCount(0)
     setBaselines([])
     setTasks([])
@@ -519,10 +552,11 @@ function App() {
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (e.key === 'F5' || e.key === 'F6') e.preventDefault()
-      if (home || document.querySelector('dialog[open]') || !spec || e.isComposing) return
+      if (home || merging || document.querySelector('dialog[open]') || !spec || e.isComposing) return
       if (e.key === 'F5' || e.key === 'F6') {
         if (e.repeat) return
-        if (e.key === 'F5') launch(spec, page === 'ecs' || page === 'view' ? page : 'run')
+        if (e.key === 'F5')
+          launch(spec, page === 'ecs' || page === 'view' || page === 'performance' ? page : 'run')
         else if (busy) stop()
       }
       if (page === 'run' && e.ctrlKey && e.key.toLowerCase() === 'p') {
@@ -897,7 +931,15 @@ function App() {
               />
             )}
             {page === 'lore' && (
-              <LorePage key={p.root} project={p} updateVersion={updateVersion} quote={quoteInAgent} />
+              <LorePage
+                key={p.root}
+                project={p}
+                updateVersion={updateVersion}
+                quote={quoteInAgent}
+                mergeBusy={lock || agentBusy}
+                setMerging={setMerging}
+                reloadProject={reload}
+              />
             )}
             {page === 'tasks' && (
               <TaskCenter
@@ -933,12 +975,49 @@ function App() {
             )}
             <AssetPage
               key={p.root + ':' + target.package}
+              projectRoot={p.root}
               visible={page === 'assets' && !home}
               target={target.key}
               searchRef={assetSearchRef}
+              quote={quoteInAgent}
+              focus={assetJump}
+              connection={
+                info && (!managed || activeTarget?.package === target.package) ? connection : undefined
+              }
+              differentPackage={!!info && !!managed && activeTarget?.package !== target.package}
+              inspect={inspectEntity}
+              source={openAssetSource}
+              scene={{
+                targets: p.targets,
+                summary: report?.summary,
+                locked: launchLocked,
+                start: (key, frames) => {
+                  const t = p.targets.find((t) => t.key === key)
+                  if (!t || launchLocked) return
+                  launch(
+                    {
+                      ...initial(t),
+                      mode: 'frame',
+                      autoBrp: true,
+                      headless: true,
+                      capture: true,
+                      frames,
+                    },
+                    'assets',
+                  )
+                },
+                stop: stopInstance,
+              }}
             />
             {page === 'ecs' && (
               <EcsPage
+                reveal={entityJump?.connection === connection ? entityJump.id : undefined}
+                openAsset={(asset) => {
+                  if (managed && activeTarget && activeTarget.package !== target.package)
+                    select(activeTarget)
+                  setAssetJump(asset)
+                  go('assets')
+                }}
                 view={ecsView}
                 onView={setEcsView}
                 {...{ connection, info, connect, connecting, openLogs, managed }}
@@ -958,9 +1037,28 @@ function App() {
                 }
               />
             )}
-            {page === 'view' && (
+            {page === 'performance' && !home && (
+              <PerformancePage
+                key={p.root}
+                {...{ connection, info, openLogs, managed, connecting, connect }}
+                running={activeTarget?.name}
+                error={brpError}
+                target={sceneTarget}
+                start={
+                  sceneTarget && !launchLocked && port
+                    ? () => launch({ ...savedSpec(p.root, sceneTarget), mode: 'run' }, 'performance')
+                    : undefined
+                }
+                selectInstance={() => go('tasks')}
+                setup={() => go('run')}
+                view={() => showPicture('')}
+              />
+            )}
+            {page === 'view' && !home && (
               <GameView
                 key={p.root}
+                inspect={inspectEntity}
+                performance={() => go('performance')}
                 {...{ port, info, archiveId, showArchive, history, baselines, openLogs }}
                 lock={starting || loading}
                 summary={report?.summary}
@@ -1009,6 +1107,7 @@ function App() {
                 apiKey={temporaryKey}
                 onBusy={setAgentBusy}
                 onMainIdle={refreshDocuments}
+                openVersions={() => go('lore')}
                 onTarget={select}
                 connected={!!info}
                 tools={(owner) => {

@@ -31,6 +31,7 @@ pub struct Server {
 }
 
 const VERSIONS: &[&str] = &["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
+const ATOM_PLUGINS: [&str; 3] = ["ability", "data", "terrain"];
 
 pub(crate) fn tool(name: &str, description: &str, fields: Value, required: &[&str]) -> Value {
     json!({"name":name,"description":description,"inputSchema":{
@@ -58,6 +59,12 @@ pub fn tools(control: bool) -> Vec<Value> {
             "bevy_source",
             "Read the Rust entry file of one target in this workspace.",
             json!({"target":key}),
+            &["target"],
+        ),
+        tool(
+            "bevy_atom",
+            "Preview ATOM plugin integration for a game target. Omit plugin to check all three. Returns status, dependencies, entry point and planned files. Read only. Installation requires confirmation in the workbench.",
+            json!({"target":key,"plugin":{"type":"string","enum":ATOM_PLUGINS}}),
             &["target"],
         ),
         tool(
@@ -97,9 +104,9 @@ pub fn tools(control: bool) -> Vec<Value> {
         tool(
             "bevy_brp",
             if control {
-                "Call BRP on the selected game. Inspect with world.inspect {entity,include_relationships:true} before edits. world.mutate_components takes {entity,component,path,value}, world.spawn_entity takes {components:{fullType:value}} and returns {entity}, world.despawn_entity takes {entity} and can remove descendants. Verify changes on the same run."
+                "Call BRP on the selected game. Inspect with world.inspect {entity,include_relationships:true} before edits. Read live asset references with assets.inspect {entity} or {path} relative to assets/. harness.performance returns frame statistics. harness.pick {x,y} uses normalized current viewport coordinates from top left. For debug views read harness.camera_status. Call harness.camera with a unique session string and action enable, then use that session and returned camera ID for focus {entity}, orbit/pan {dx,dy}, zoom {delta}, reset or disable. Release after use. world.mutate_components takes {entity,component,path,value}, world.spawn_entity takes {components:{fullType:value}} and returns {entity}, world.despawn_entity takes {entity} and can remove descendants. Verify changes on the same run."
             } else {
-                "Read BRP on the selected game. Use bevy_scene for summaries, world.query with {data:{}}, world.inspect with {entity,include_relationships:true}, world.get_components with {entity,components}, world.get_resources with {resource}, schedule.graph with {schedule_label} for the full graph."
+                "Read BRP on the selected game. Use bevy_scene for summaries, assets.inspect {entity} or {path} relative to assets/ for live asset references, harness.performance for frame statistics, harness.camera_status for available views, harness.pick {x,y} in normalized current image coordinates from top left, world.query with {data:{}}, world.inspect with {entity,include_relationships:true}, world.get_components with {entity,components}, world.get_resources with {resource}, schedule.graph with {schedule_label} for the full graph."
             },
             json!({
                 "runId":{"type":"string"},"method":{"type":"string","enum":methods},"params":{"type":"object","additionalProperties":true}
@@ -127,6 +134,54 @@ fn run_id(args: &Value) -> Result<Option<&str>> {
         .map(|v| v.as_str().context("runId 应为字符串"))
         .transpose()
 }
+
+fn atom_preview(project: &Project, args: &Value) -> Result<Value> {
+    let fields = args.as_object().context("接入预览需要参数对象")?;
+    ensure!(
+        fields
+            .keys()
+            .all(|k| matches!(k.as_str(), "target" | "plugin")),
+        "接入预览只接受 target 和 plugin"
+    );
+    let target = args["target"].as_str().context("需要 target 目标键")?;
+    project.target(target)?;
+    let selected = args
+        .get("plugin")
+        .map(|v| {
+            v.as_str()
+                .filter(|id| ATOM_PLUGINS.contains(id))
+                .context("plugin 应为 ability、data 或 terrain")
+        })
+        .transpose()?;
+    let mut plugins = serde_json::Map::new();
+    for id in ATOM_PLUGINS {
+        if selected.is_some_and(|s| s != id) {
+            continue;
+        }
+        let status = crate::plugins::atom::status(project, target, id);
+        plugins.insert(id.into(), atom_fields(serde_json::to_value(status)?));
+    }
+    Ok(json!({"target":target,"plugins":plugins}))
+}
+
+// 只返回接入计划。桌面安装器的源码目录、底层文件错误和解析器摘录留在本机。
+fn atom_fields(status: Value) -> Value {
+    let message = status["message"]
+        .as_str()
+        .filter(|text| {
+            !text.contains(['\n', '\r', '\\'])
+                && !text.contains(":/")
+                && !text.contains(" /")
+                && !text.starts_with('/')
+        })
+        .unwrap_or("请在工作台插件面板查看本机诊断");
+    json!({
+        "state":status["state"],"message":message,"automatic":status["automatic"],
+        "version":status["version"],"requires":status["requires"],"crates":status["crates"],
+        "entry":status["entry"],"files":status["files"]
+    })
+}
+
 impl Server {
     fn available_tools(&self) -> Vec<Value> {
         let mut list = tools(self.control);
@@ -207,6 +262,7 @@ impl Server {
             "bevy_source" => {
                 json!({"source":p.source(args["target"].as_str().context("target required")?)?})
             }
+            "bevy_atom" => atom_preview(p, &args)?,
             "bevy_regression" if args.get("baselineId").is_none() => {
                 json!(regression::list(&p.root)?)
             }
@@ -411,6 +467,7 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
     let mut isolated = false;
     let mut control = false;
     let mut agent_edit = None;
+    let mut atom_root = None;
     let mut documents = Drafts::default();
     let mut art_target = None;
     let mut computer = false;
@@ -423,6 +480,10 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
             "--isolated" => isolated = true,
             "--agent-read" => agent_edit = Some(false),
             "--agent-edit" => agent_edit = Some(true),
+            "--atom-root" => {
+                ensure!(atom_root.is_none(), "重复的 ATOM 源码目录");
+                atom_root = Some(PathBuf::from(args.next().context("缺少 ATOM 源码目录")?));
+            }
             "--documents-only" => documents.only = true,
             "--agent-art" => art_target = Some(args.next().context("缺少美术资产目标")?),
             "--agent-computer" => computer = true,
@@ -447,6 +508,13 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
         !documents.only || (agent_edit.is_some() && !control && art_target.is_none()),
         "文档建议不能同时开启美术工具或场景控制"
     );
+    if let Some(path) = atom_root {
+        ensure!(
+            agent_edit.is_some() && !documents.only,
+            "仅项目 Agent 可指定 ATOM 源码目录"
+        );
+        crate::plugins::atom::set_agent_source(path)?;
+    }
     let project = Project::load(&root.context("provide --project PATH")?, tc)?;
     let _edit_lease = (agent_edit == Some(true))
         .then(|| crate::branches::edit_lease(&project.root))
@@ -474,4 +542,31 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
     let result = server.serve();
     server.runner.shutdown();
     result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn atom_preview_excludes_desktop_paths_and_raw_source_diagnostics() {
+        let public = json!({
+            "state":"available","automatic":true,"message":"可接入地形",
+            "version":"1.0.0","requires":[],"crates":["atom_terrain"],
+            "entry":"ResidentTerrainPlugin","files":["plugins/atom/atom_terrain/src/lib.rs"]
+        });
+        let mut status = public.clone();
+        status["source"] = json!("C:/private/atom");
+        status["contents"] = json!("private code");
+        assert_eq!(atom_fields(status.clone()), public);
+        for message in [
+            "C:/private/atom",
+            "C:\\private\\atom",
+            "读取失败 /private/atom",
+            "错误\nprivate code",
+        ] {
+            status["message"] = json!(message);
+            assert!(!atom_fields(status.clone()).to_string().contains("private"));
+        }
+    }
 }

@@ -1,4 +1,6 @@
 //! Local Lore workspaces. The desktop and embedded agents share the offline CLI boundary.
+pub mod merge;
+
 use crate::{branches, workspace};
 use anyhow::{Context, Result, bail, ensure};
 use serde::Serialize;
@@ -29,6 +31,10 @@ pub struct Status {
     pub blocked: Option<String>,
     #[serde(skip)]
     staged_files: HashSet<String>,
+    #[serde(skip)]
+    local_revision: String,
+    #[serde(skip)]
+    dirty: bool,
 }
 
 #[derive(Serialize)]
@@ -249,13 +255,18 @@ pub(crate) fn scan(root: &Path, refresh: bool) -> Result<Status> {
             Some("repositoryStatusRevision") => {
                 status.branch = d["branchName"].as_str().context("缺少 Lore 分支")?.into();
                 status.revision = d["revision"].as_str().context("缺少 Lore 版本")?.into();
+                status.local_revision = d["revisionLocal"].as_str().unwrap_or_default().into();
                 status.repository = d["repository"]
                     .as_str()
                     .context("缺少 Lore 仓库 ID")?
                     .into();
+                // Lore retains the second parent after committing a merge.
                 if d["revisionMerged"]
                     .as_str()
                     .is_some_and(|s| !s.trim_matches('0').is_empty())
+                    && !d["revisionStaged"]
+                        .as_str()
+                        .is_some_and(|s| !s.is_empty() && s.trim_matches('0').is_empty())
                 {
                     status.blocked = Some("请先在 Lore 中完成当前合并".into());
                 }
@@ -266,8 +277,11 @@ pub(crate) fn scan(root: &Path, refresh: bool) -> Result<Status> {
                     status.blocked = Some("已有暂存或冲突。请先在 Lore 中处理，再刷新。".into());
                 }
                 if d["type"] == "directory" {
+                    // Newly scaffolded games have an empty, untracked assets/.
+                    status.dirty |= d["action"] != "add";
                     continue;
                 }
+                status.dirty = true;
                 let path = d["path"].as_str().context("缺少文件路径")?;
                 if staged {
                     status.staged_files.insert(path.to_string());
@@ -353,6 +367,18 @@ pub fn commit(root: &Path, revision: &str, paths: &[String], message: &str) -> R
     commit_checked(root, revision, paths, message, |_| Ok(()))
 }
 
+fn checkpoint_message(message: &str) -> Result<&str> {
+    let message = message.trim();
+    ensure!(
+        !message.is_empty()
+            && !message.chars().any(char::is_control)
+            && !message.contains(['\u{2028}', '\u{2029}'])
+            && message.chars().count() <= 240,
+        "请填写 1 到 240 字的单行检查点说明"
+    );
+    Ok(message)
+}
+
 pub(crate) fn commit_checked(
     root: &Path,
     revision: &str,
@@ -360,13 +386,7 @@ pub(crate) fn commit_checked(
     message: &str,
     check: impl Fn(&Status) -> Result<()>,
 ) -> Result<Status> {
-    let message = message.trim();
-    ensure!(
-        !message.is_empty()
-            && !message.chars().any(char::is_control)
-            && message.chars().count() <= 240,
-        "请填写 1 到 240 字的单行检查点说明"
-    );
+    let message = checkpoint_message(message)?;
     let selected = paths.iter().map(String::as_str).collect::<HashSet<_>>();
     ensure!(
         !selected.is_empty() && selected.len() == paths.len() && paths.len() <= 4096,

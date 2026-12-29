@@ -4,6 +4,16 @@ use crate::{assets, project::Project};
 use anyhow::{Context, Result, ensure};
 pub use install::{Status, install, status};
 use serde_json::{Map, Value};
+use std::{path::PathBuf, sync::OnceLock};
+
+// 内置 Agent 每轮独占一个 MCP 进程。源码位置只供安装器查询，不写入子进程环境。
+pub(super) static AGENT_SOURCE: OnceLock<PathBuf> = OnceLock::new();
+
+pub(crate) fn set_agent_source(path: PathBuf) -> Result<()> {
+    ensure!(path.is_absolute(), "ATOM 源码目录需要绝对路径");
+    ensure!(AGENT_SOURCE.set(path).is_ok(), "ATOM 源码目录已设置");
+    Ok(())
+}
 
 pub fn table(
     project: &Project,

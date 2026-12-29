@@ -106,17 +106,35 @@
   font-size: 13px;
 }
 .atomInstall > .row .primary {
+  flex: none;
   height: 32px;
   padding: 0 10px;
+}
+.atomInstall > .row small {
+  display: block;
+  margin-top: 3px;
 }
 .atomInstall > p {
   margin-top: 6px;
 }
 .atomInstall p,
+.atomLocations,
 .atomChanges {
   user-select: text;
 }
+.atomInstall dialog {
+  width: min(660px, 90vw);
+  overflow-wrap: anywhere;
+}
+.atomInstall dialog h3 {
+  margin: 16px 0 6px;
+  font-size: 13px;
+}
+.atomInstall dialog h3 + p {
+  margin-top: 6px;
+}
 .atomLocations {
+  margin-top: 14px;
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
   gap: 6px 12px;
@@ -131,11 +149,14 @@
   margin: 0;
 }
 .atomChanges {
+  display: grid;
+  row-gap: 4px;
   padding-left: 20px;
   color: var(--sub);
 }
-.atomChanges li + li {
-  margin-top: 6px;
+.atomCrates {
+  grid-template-columns: repeat(auto-fit, minmax(202px, 1fr));
+  column-gap: 20px;
 }
 .atomChanges code {
   color: var(--text);

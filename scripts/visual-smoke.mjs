@@ -8,6 +8,7 @@ import { pathToFileURL } from 'node:url'
 
 const exe = resolve(process.argv[2] ?? 'target/debug/bevy-harness.exe')
 const project = resolve(process.argv[3] ?? '../bevy')
+const debugTools = process.argv.includes('--debug-tools')
 const { ChatGPT } = await import(pathToFileURL(resolve(process.argv[4] ?? 'agent', 'chatgpt.mjs')).href)
 const { agentInstructions } = await import(
   pathToFileURL(resolve(process.argv[4] ?? 'agent', 'instructions.mjs')).href
@@ -32,6 +33,10 @@ async function run(target, control, test) {
         assert.equal(params.isolatedDynamicTools, true)
         const brp = params.dynamicTools.find((t) => t.name === 'bevy_brp')
         assert.equal(brp.inputSchema.properties.method.enum.includes('stepping.enable'), control)
+        assert.equal(brp.inputSchema.properties.method.enum.includes('harness.camera'), control)
+        for (const method of ['harness.performance', 'harness.pick', 'harness.camera_status']) {
+          assert.ok(brp.inputSchema.properties.method.enum.includes(method))
+        }
         assert.ok(params.dynamicTools.some((t) => t.name === 'bevy_scene'))
         for (const method of ['world.mutate_components', 'world.spawn_entity', 'world.despawn_entity']) {
           assert.equal(brp.inputSchema.properties.method.enum.includes(method), control)
@@ -137,10 +142,18 @@ try {
       ready.resolve(live.brpPort)
       assert.ok(await paused.promise)
       await assert.rejects(brp('stepping.enable'), /未授权/)
+      await assert.rejects(brp('harness.camera', { action: 'enable', session: 'readonly' }), /未授权/)
       await assert.rejects(brp('world.spawn_entity', { components: {} }), /未授权/)
       assert.equal((await brp('stepping.status')).enabled, false)
       const check = await call('bevy_screenshot', { baselineId: saved.id })
       assert.equal(check.image.solid, false)
+      if (debugTools) {
+        const perf = await brp('harness.performance')
+        assert.ok(perf.samples > 0 && perf.samples <= 240 && perf.fps > 0 && perf.p95_ms > 0)
+        assert.ok(perf.entities > 0 && perf.archetypes > 0)
+        assert.equal((await brp('harness.camera_status')).active, false)
+        assert.ok((await brp('harness.pick', { x: 0.5, y: 0.44 }))?.entity)
+      }
       const result = await stop()
       assert.ok(result.screenshot)
       detached.resolve(true)
@@ -235,6 +248,30 @@ try {
     assert.equal(pausedState.stepping.enabled, true)
     assert.equal(pausedState.virtualTime.paused, true)
     await call('bevy_screenshot', { runId: a.id })
+    if (debugTools) {
+      const live = (method, params = {}, runId = b.id) => call('bevy_brp', { method, params, runId })
+      const camera = (action, args = {}) =>
+        live('harness.camera', { action, session: 'test-3d', ...args })
+      let hit
+      for (let retry = 0; retry < 12 && !hit; retry++) {
+        await delay(200)
+        hit = await live('harness.pick', { x: 0.5, y: 0.44 })
+      }
+      assert.ok(hit?.entity && hit.camera)
+      assert.equal((await camera('enable', { camera: hit.camera })).camera, hit.camera)
+      assert.equal((await live('harness.camera_status', {}, a.id)).active, false)
+      await assert.rejects(camera('disable', { session: 'another-session' }), /另一会话/)
+      await camera('focus', { entity: hit.entity })
+      await camera('orbit', { dx: 0.08, dy: 0.015 })
+      await camera('zoom', { delta: 1 })
+      const moved = await call('bevy_screenshot', { runId: b.id })
+      assert.equal(moved.image.solid, false)
+      assert.equal((await live('harness.pick', { x: 0.5, y: 0.5 })).entity, hit.entity)
+      await camera('reset')
+      assert.equal((await camera('disable')).active, false)
+      assert.equal((await live('harness.camera_status')).active, false)
+      console.log('PASS: performance, scene picking, camera focus, orbit, zoom and session isolation')
+    }
     await call('bevy_stop', { runId: a.id })
     await wait('stopped', a.id)
     await assert.rejects(call('bevy_brp', { method: 'app.info', runId: a.id }))

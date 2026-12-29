@@ -1,16 +1,31 @@
-// Real project copies, stdio, Cargo and CLI. Two independent, simulated Codex App Servers.
+// Real offline Lore instances, stdio, Cargo and CLI. Two simulated Codex App Servers.
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
+import { existsSync } from 'node:fs'
 import { mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { delimiter, isAbsolute, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { crc32, deflateSync } from 'node:zlib'
 
 const exe = resolve(process.argv[2] ?? 'target/debug/bevy-harness.exe')
 const { ChatGPT } = await import(pathToFileURL(resolve(process.argv[3] ?? 'agent', 'chatgpt.mjs')).href)
+const loreExe = [
+  process.env.LOCALAPPDATA && join(process.env.LOCALAPPDATA, 'BevyHarness/tools/lore-0.16.0/lore.exe'),
+  ...(process.env.PATH ?? '')
+    .split(delimiter)
+    .filter(isAbsolute)
+    .map((dir) => join(dir, process.platform === 'win32' ? 'lore.exe' : 'lore')),
+].find((file) => file && existsSync(file))
+assert.ok(loreExe, '请先运行 npm run lore:install 安装 Lore CLI 0.16.0')
+const loreEnv = Object.fromEntries(
+  Object.entries(process.env).filter(
+    ([key]) => !/^(LORE|BEVY_HARNESS|OPENAI|DEEPSEEK|DSH|CODEX)_/i.test(key),
+  ),
+)
 const parent = await mkdtemp(join(tmpdir(), 'harness-parallel-'))
 const main = join(parent, 'game')
+const keys = ['alpha', 'beta']
 const target = 'example_game/bin/example_game'
 const fixture = `fn main() {
  let choice="original";
@@ -43,9 +58,39 @@ function cli(args, status = 0) {
   if (status === 2) {
     assert.ok(r.stderr.trim())
     assert.equal(r.stdout.trim(), '')
-    return
+    return r.stderr.trim()
   }
   return JSON.parse(r.stdout)
+}
+function lore(cwd, ...args) {
+  const result = spawnSync(loreExe, ['--offline', '--json', '--non-interactive', ...args], {
+    cwd,
+    env: loreEnv,
+    encoding: 'utf8',
+    windowsHide: true,
+    timeout: 90000,
+  })
+  if (result.error) throw result.error
+  const events = result.stdout
+    .trim()
+    .split(/\r?\n/)
+    .map((line) => JSON.parse(line))
+  const complete = events.find((e) => e.tagName === 'complete')?.data
+  assert.equal(result.status, 0, 'Lore ' + args[0] + ' failed (' + complete?.error?.errorCode + ')')
+  assert.equal(complete?.status, 0)
+  return events
+}
+function loreState(root, changes = []) {
+  const events = lore(root, 'status', '--scan')
+  const { repository, branchName, revision } = events.find(
+    (e) => e.tagName === 'repositoryStatusRevision',
+  ).data
+  assert.ok(repository && branchName && revision && !/^0+$/.test(revision))
+  const files = events
+    .filter((e) => e.tagName === 'repositoryStatusFile' && e.data.type !== 'directory')
+    .map((e) => e.data.path)
+  assert.deepEqual(files, changes)
+  return { repository, branchName, revision }
 }
 async function session(project, threadId, run) {
   const home = join(parent, 'home-' + threadId)
@@ -138,7 +183,31 @@ try {
       'reference',
     ]).baselineId
   })
-  const copies = ['alpha', 'beta'].map((key) => cli(['--agent-copy', main, key]))
+  assert.match(cli(['--agent-copy', main, 'alpha'], 2), /Lore/)
+  assert.ok(!existsSync(join(main, '.lore')) && !existsSync(join(parent, 'game-agent-alpha')))
+  // Cargo has already run. Only the fixtures and ignore rules belong in the checkpoint.
+  await writeFile(join(main, '.loreignore'), 'target/\nCargo.lock\n')
+  lore(main, 'repository', 'create', '--use-shared-store', 'harness-parallel')
+  lore(
+    main,
+    'stage',
+    '--',
+    '.loreignore',
+    'Cargo.toml',
+    'src/main.rs',
+    'original.png',
+    'alpha.png',
+    'beta.png',
+  )
+  lore(main, 'commit', '--', 'Initial game fixtures')
+  const initial = loreState(main)
+  const copies = keys.map((key) => cli(['--agent-copy', main, key]))
+  const states = copies.map(({ root }) => loreState(root))
+  for (const state of states) {
+    assert.equal(state.repository, initial.repository)
+    assert.equal(state.revision, initial.revision)
+  }
+  assert.equal(new Set([initial, ...states].map((state) => state.branchName)).size, 3)
   cli(['--agent-copy', main, 'alpha'], 2)
   cli(['--regress', '--project', main, '--baseline', '../bad'], 2)
   cli(['--regress', '--project', main, '--jobs', '17'], 2)
@@ -176,11 +245,21 @@ try {
     const result = cli(['--regress', '--project', root, '--jobs', '2'], i ? 1 : 0)
     assert.equal(result.passed, !i)
     assert.equal(result.results[0].regression.comparison.changedPercent, i ? 50 : 0)
+    assert.deepEqual(loreState(root, ['src/main.rs']), states[i])
   }
+  assert.deepEqual(loreState(main), initial)
   assert.equal(await readFile(join(main, 'src', 'main.rs'), 'utf8'), fixture)
   console.log(
-    'PASS: concurrent agents, isolated edits, Cargo, history, screenshots, approved references, CLI success and regression exit codes',
+    'PASS: offline Lore branches, concurrent agents, isolated edits, Cargo, history, screenshots, approved references, CLI success and regression exit codes',
   )
 } finally {
-  await rm(parent, { recursive: true, force: true, maxRetries: 4 })
+  try {
+    // Deregister only this fixture's instances, including the dirty agent copies.
+    for (const root of [...keys.map((key) => join(parent, 'game-agent-' + key)), main]) {
+      if (existsSync(join(root, '.lore', 'instance')))
+        lore(parent, '--repository', root, 'repository', 'instance', 'delete')
+    }
+  } finally {
+    await rm(parent, { recursive: true, force: true, maxRetries: 4 })
+  }
 }

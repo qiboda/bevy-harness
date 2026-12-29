@@ -5,6 +5,10 @@ use std::time::Duration;
 pub const READ_METHODS: &[&str] = &[
     "stepping.status",
     "app.info",
+    "assets.inspect",
+    "harness.performance",
+    "harness.pick",
+    "harness.camera_status",
     "rpc.discover",
     "diagnostics.list",
     "diagnostics.get",
@@ -24,6 +28,7 @@ pub const READ_METHODS: &[&str] = &[
     "registry.component_metadata",
 ];
 pub const CONTROL_METHODS: &[&str] = &[
+    "harness.camera",
     "stepping.enable",
     "stepping.disable",
     "stepping.step_frame",

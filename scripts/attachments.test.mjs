@@ -1,11 +1,100 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { appendQuotes, readAttachments, turnAttachments } from '../src/attachments.ts'
+import {
+  appendQuotes,
+  assetQuote,
+  materialQuote,
+  readAttachments,
+  turnAttachments,
+} from '../src/attachments.ts'
+import { initialMaterial } from '../src/material.ts'
 import { attachments } from './agent-attachments.mjs'
 import { promptBlocks } from '../agent/attachments.mjs'
 
 const text = new File([attachments[0].data], '示例.rs')
 const image = new File([Buffer.from(attachments[1].data, 'base64')], 'icon.png')
+
+const asset = { path: 'models/头盔.glb', mime: 'model/gltf-binary', bytes: 1024, limit: 4096 }
+const catalog = { directory: 'game/assets' }
+const model = { index: 0, name: 'MetalPartsMat', baseColor: '#ee9933', metallic: 1, roughness: 0.4 }
+
+test('资产引用保留工作区与 Bevy 两种路径，跨包同名资产分开，发送时剥离界面数据', () => {
+  const one = assetQuote(asset, catalog, '引用位置 · game/src/main.rs:10')
+  const other = assetQuote(asset, { directory: 'assets' })
+  const draft = appendQuotes([], [one, one, other])
+  assert.equal(draft.length, 2)
+  assert.equal(draft[0].assetLabel, '资产引用')
+  const [file, second] = turnAttachments(draft)
+  assert.deepEqual(Object.keys(file).sort(), ['data', 'info'])
+  assert.equal(file.info.bytes, Buffer.byteLength(file.data))
+  assert.match(file.data, /项目资产 · "头盔.glb"/)
+  assert.match(file.data, /工作区相对路径 · "game\/assets\/models\/头盔.glb"/)
+  assert.match(file.data, /Bevy 加载路径 · "models\/头盔.glb"/)
+  assert.match(file.data, /模型 · model\/gltf-binary · 1024 B/)
+  assert.match(file.data, /引用位置 · game\/src\/main.rs:10/)
+  assert.doesNotMatch(second.data, /game\//)
+  for (const path of ['../a.glb', '/x.glb', 'a//b.glb', 'C:/x.glb', '.folder/x.glb', 'a\\b.glb'])
+    assert.throws(() => appendQuotes([], [assetQuote({ ...asset, path }, catalog)]), /路径/)
+  assert.throws(() => appendQuotes([], [assetQuote(asset, { directory: '../assets' })]), /路径/)
+})
+
+test('材质参数和同一帧 PNG 进入可看图的草稿，文本模型、过期画面和错误只附文本', async () => {
+  const spec = initialMaterial(asset, [], model)
+  const snapshot = { spec, bytes: await image.arrayBuffer() }
+  const quote = materialQuote(asset, catalog, spec, model, snapshot)
+  const draft = appendQuotes([], [quote, quote], true)
+  assert.equal(draft.length, 2)
+  const [text, picture] = turnAttachments(draft)
+  assert.match(text.data, /MetalPartsMat.*materialIndex 0/)
+  assert.match(text.data, /"baseColor": "#ee9933"/)
+  assert.match(text.data, /"shape": "model"/)
+  assert.equal(picture.info.mimeType, 'image/png')
+  assert.equal(picture.info.bytes, image.size)
+  assert.equal(picture.data, attachments[1].data)
+  assert.deepEqual(
+    promptBlocks('检查材质', [text, picture]).map((block) => block.type),
+    ['text', 'text', 'text', 'image'],
+  )
+  const pro = appendQuotes([], [quote], false)
+  assert.equal(pro.length, 1)
+  assert.match(pro[0].data, /不支持图片/)
+  const changed = materialQuote(asset, catalog, { ...spec, yaw: 90 }, model, snapshot)
+  const withoutImage = appendQuotes([], [changed], true)
+  assert.equal(withoutImage.length, 1)
+  assert.match(withoutImage[0].data, /"yaw": 90/)
+  assert.match(withoutImage[0].data, /没有匹配的预览图/)
+  const mismatch = materialQuote(asset, catalog, spec, { ...model, index: 1 }, snapshot)
+  assert.throws(() => appendQuotes([], [mismatch], true), /不匹配/)
+})
+
+test('着色器错误仅保留当前诊断，忽略本机路径和旧帧', async () => {
+  const shader = { ...asset, path: 'shaders/test.wgsl', mime: 'text/plain' }
+  const spec = initialMaterial(shader, [])
+  const quote = materialQuote(
+    shader,
+    catalog,
+    spec,
+    undefined,
+    { spec, bytes: await image.arrayBuffer() },
+    'unexpected token in fragment\nD:/temp/staging/shader.wgsl\n/tmp/staging/test.rs',
+  )
+  const draft = appendQuotes([], [quote], true)
+  assert.equal(draft.length, 1)
+  assert.match(draft[0].data, /着色器预览错误\nunexpected token in fragment/)
+  assert.doesNotMatch(draft[0].data, /staging/)
+})
+
+test('引用材质共享附件上限，超限或损坏的预览图不会留下半组附件', async () => {
+  const spec = initialMaterial(asset, [], model)
+  const quote = materialQuote(asset, catalog, spec, model, { spec, bytes: await image.arrayBuffer() })
+  const existing = Array(7).fill(attachments[0])
+  assert.throws(() => appendQuotes(existing, [quote], true), /8 个/)
+  assert.equal(existing.length, 7)
+  assert.equal(appendQuotes(existing, [quote], false).length, 8)
+  const invalid = materialQuote(asset, catalog, spec, model, { spec, bytes: await text.arrayBuffer() })
+  assert.throws(() => appendQuotes([], [invalid], true), /预览图格式/)
+  assert.throws(() => appendQuotes([], [assetQuote(asset, catalog, '中'.repeat(90_000))]), /256 KiB/)
+})
 
 test('引用快照保留 UTF-16 行列、名称、原始选区和相对路径，发送时只包含附件字段', () => {
   const quote = {
